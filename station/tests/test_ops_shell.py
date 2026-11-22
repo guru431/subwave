@@ -20,7 +20,10 @@ def shell(code, *args, env=None):
 
 @pytest.mark.parametrize("relative,flag", [
     ("docker/broadcast-entrypoint.sh", "SUBWAVE_BROADCAST_LIB"),
-    ("docker/aio/supervisor.sh", "SUBWAVE_SUPERVISOR_LIB"),
+    pytest.param(
+        "docker/aio/supervisor.sh", "SUBWAVE_SUPERVISOR_LIB",
+        marks=pytest.mark.integration,  # This case takes >1s on Windows.
+    ),
 ])
 def test_icecast_renderer_preserves_password_and_auth_url_data(tmp_path, relative, flag):
     password = ' "&|\\$()`<secret>\' '
@@ -102,6 +105,7 @@ stream_buffer_seconds
     assert result.stdout.splitlines() == ["192", "192", "96", "192", "192", "0"]
 
 
+@pytest.mark.integration  # Running the update script takes >1s per case on Windows.
 @pytest.mark.parametrize("contents", ["ADMIN_USER=fixture\n", "COMPOSE_FILE=\n"])
 def test_update_uses_default_compose_when_env_key_is_absent_or_empty(tmp_path, contents):
     (tmp_path / "scripts").mkdir()

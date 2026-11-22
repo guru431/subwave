@@ -129,10 +129,10 @@ KNOWN=(
 # Не запускаются вовсе: нагрузочный тест сеет 200 тыс. треков в базу на 820 МБ
 # и идёт дольше двух минут — хосту станции такой прогон не по карману.
 SKIP_FILES="observatory-scale.test.ts"
-# CLI rejection, local-worker lifecycle and crash recovery spawn real controller/worker child
-# processes. Keep these end-to-end integration checks at the full level; the
-# fast level retains the pure analysis policies and runtime-state regressions.
-INTEGRATION_FILES="analyze-cli.test.ts analyzer-local-start.test.ts id-rotation-recovery.test.ts"
+# CLI rejection, local-worker lifecycle and crash recovery spawn child processes.
+# Generation HTTP exercises the real SDK against loopback servers. Keep these
+# integration checks at the full level.
+INTEGRATION_FILES="analyze-cli.test.ts analyzer-local-start.test.ts generation-http.test.ts id-rotation-recovery.test.ts"
 if [ "$FAST" -eq 1 ]; then SKIP_FILES="$SKIP_FILES $INTEGRATION_FILES"; fi
 
 # Удалённая часть: docker run со сторожем памяти и потолком времени.
@@ -173,6 +173,8 @@ sudo docker run --rm --name "$name" --memory 1500m --memory-swap 1500m \
       for p in "$@"; do case "$n" in *"$p"*) files="$files $f"; break ;; esac; done
     done
     [ -n "$files" ] || { echo "TESTS_ENV ни один файл не подходит под: $*"; exit 2; }
+    # Share compiled modules across test processes in this container.
+    export NODE_COMPILE_CACHE="$TMPDIR/node-compile-cache"
     exec node --import tsx --test --test-concurrency=1 --test-reporter=spec \
       --test-timeout=120000 $files' sh "$SKIP" "$@" </dev/null &
 pid=$!
@@ -233,8 +235,6 @@ is_known() {
   for p in "${KNOWN[@]}"; do case "$1" in $p) return 0 ;; esac; done
   return 1
 }
-count() { grep -m1 "^ℹ $1 " "$out" | awk '{print $3} END {if (NR == 0) print 0}'; }
-
 # Spec prints milliseconds per test (or per file for plain-script tests).
 # Stop before the failure recap, which repeats those same timings.
 LC_ALL=C awk '
@@ -255,9 +255,14 @@ done < <(failures all)
 # Сверка разбора со счётчиком сводки: падение, которое failures() не узнал
 # (другой формат строки, обрыв вывода), иначе не попало бы ни в известные, ни в
 # новые — и прогон вышел бы чистым. Считаются строки списка до sort -u: два
-# теста с одним именем — два падения.
-listed=$(awk '/^✖ failing tests:/ { on = 1; next } on && /^✖ / { n++ } END { print n + 0 }' "$out")
-failed=$(count fail)
+# теста с одним именем — два падения. Счётчики Node читаются тем же проходом,
+# чтобы не запускать отдельные grep и awk для каждого поля.
+read -r passed failed skipped todo listed < <(awk '
+  /^ℹ (pass|fail|skipped|todo) / && !($2 in counts) { counts[$2] = $3 }
+  /^✖ failing tests:/ { on = 1; next }
+  on && /^✖ / { listed++ }
+  END { printf "%d %d %d %d %d\n", counts["pass"], counts["fail"], counts["skipped"], counts["todo"], listed }
+' "$out") || exit 1
 if [ "$listed" -lt "$failed" ]; then
   new+=("сводка: ℹ fail $failed, а в списке failing tests разобрано $listed")
 fi
@@ -271,5 +276,5 @@ fi
 while IFS= read -r key; do
   [ -n "$key" ] && echo "TESTS_TIMEOUT $key after=120s"
 done < <(failures timeout)
-echo "TESTS_RESULT pass=$(count pass) fail=${#new[@]} skip=$(( $(count skipped) + $(count todo) + known ))"
+echo "TESTS_RESULT pass=$passed fail=${#new[@]} skip=$(( skipped + todo + known ))"
 [ ${#new[@]} -eq 0 ]

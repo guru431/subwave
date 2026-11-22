@@ -130,10 +130,11 @@ def _summary(tmp_path, log: str) -> subprocess.CompletedProcess:
 MIRROR = "the mirror carries the skill schema to the browser"
 
 
-def _log(fail: int, *entries: str) -> str:
+def _log(fail: int, *entries: str, skipped: int = 0, todo: int = 0) -> str:
     failing = "".join(f"test at /app/scripts/skill-schema.test.ts:1:1\n✖ {e} (0.5ms)\n  Error: x\n\n"
                       for e in entries)
-    return (f"ℹ tests 30\nℹ pass {30 - fail}\nℹ fail {fail}\nℹ skipped 0\nℹ todo 0\n\n"
+    return (f"ℹ tests 30\nℹ pass {30 - fail - skipped - todo}\nℹ fail {fail}\n"
+            f"ℹ skipped {skipped}\nℹ todo {todo}\n\n"
             f"✖ failing tests:\n\n{failing}")
 
 
@@ -141,9 +142,9 @@ def _log(fail: int, *entries: str) -> str:
 # on Windows this takes over one second, so these belong to the full level.
 @pytest.mark.integration
 def test_summary_with_only_known_failures_passes(tmp_path):
-    r = _summary(tmp_path, _log(1, MIRROR))
+    r = _summary(tmp_path, _log(1, MIRROR, skipped=2, todo=3))
     assert r.returncode == 0, r.stdout + r.stderr
-    assert "TESTS_RESULT pass=29 fail=0 skip=1" in r.stdout
+    assert "TESTS_RESULT pass=24 fail=0 skip=6" in r.stdout
 
 
 @pytest.mark.integration

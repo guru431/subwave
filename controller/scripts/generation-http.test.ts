@@ -171,7 +171,9 @@ test('live generation diagnostics require admin; public health remains liveness 
   assert.equal(health.status, 'fail');
   assert.equal(health.inFlightCount, 0);
   assert.match(health.scope, /process-local/);
-  assert.deepEqual(await (await fetch(`${base}/health`)).json(), { status: 'on-air' });
+  const publicHealth = await fetch(`${base}/health`);
+  assert.equal(publicHealth.status, 200);
+  assert.deepEqual(await publicHealth.json(), { status: 'on-air', streamOnline: null });
 });
 
 test('concurrent roles identify distinct endpoints, but the same target is not counted as two capacity pools', async (t) => {
