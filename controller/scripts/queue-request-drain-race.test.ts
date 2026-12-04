@@ -10,10 +10,11 @@
 // Run: npm test -- queue-request-drain-race
 
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { after } from 'node:test';
+import { MixerFixture } from './fixtures/mixer.js';
 
 process.env.STATE_DIR = mkdtempSync(join(tmpdir(), 'subwave-request-drain-race-'));
 process.env.NAVIDROME_URL = 'http://127.0.0.1:9';
@@ -34,10 +35,8 @@ queue.autoLink = false;
 // front of the first unsent auto-pick — the case the race lives in.
 await settings.update({ transitions: { pairDrain: false } } as never);
 
-const consumer = setInterval(() => {
-  const file = config.liquidsoap.queueFile;
-  if (existsSync(file)) rmSync(file, { force: true });
-}, 20);
+const mixer = new MixerFixture(config.liquidsoap);
+const consumer = setInterval(() => mixer.acceptNext(), 20);
 after(() => clearInterval(consumer));
 
 const track = (id: string) => ({ id, title: `Title ${id}`, artist: `Artist ${id}`, duration: 200, replayGain: null });

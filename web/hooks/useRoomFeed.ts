@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import { pollWhileVisible, type Poll } from '@/lib/poll';
 import { listener, setLastSeenId, setListenerName } from '@/lib/listener';
-import { unreadCount, type RoomMessage } from '@/lib/roomRules';
+import { recordRoomPoll, ROOM_FAILURE_THRESHOLD, unreadCount, type RoomMessage, type RoomPollHealth } from '@/lib/roomRules';
 
 // Открытый ящик — как было до уведомлений. Закрытый опрашивается вшестеро реже:
 // счётчику на точке секунды не важны, а это телефон в кармане.
@@ -34,6 +34,7 @@ export interface RoomFeed {
   messages: RoomMessage[];
   unread: number;
   sending: boolean;
+  roomUnavailable: { lastSuccessAt: number | null } | null;
   /** `null` — отправлено; строка — причина отказа для показа человеку. */
   send: (text: string, name: string) => Promise<string | null>;
   /** Перечитать `keepAliveWhenHidden` сейчас, а не на следующей смене видимости:
@@ -45,6 +46,8 @@ export function useRoomFeed({ open, keepAliveWhenHidden, onArrive }: UseRoomFeed
   const [messages, setMessages] = useState<RoomMessage[]>([]);
   const [unread, setUnread] = useState(0);
   const [sending, setSending] = useState(false);
+  const [roomUnavailable, setRoomUnavailable] = useState<RoomFeed['roomUnavailable']>(null);
+  const healthRef = useRef<RoomPollHealth>({ failures: 0, lastSuccessAt: null });
   // Докуда СКАЧАНО из комнаты. Не путать с lastSeenRef: докуда ПРОЧИТАНО
   // человеком. Скачать можно при закрытом ящике, прочитать — нет.
   const sinceRef = useRef(0);
@@ -77,22 +80,35 @@ export function useRoomFeed({ open, keepAliveWhenHidden, onArrive }: UseRoomFeed
     if (busyRef.current) return;
     busyRef.current = true;
     try {
+      let body: { messages: RoomMessage[]; last: number } | null = null;
       try {
         const r = await fetch(`/room/messages?since=${sinceRef.current}`);
-        if (!r.ok) return;
-        const body = (await r.json()) as { messages: RoomMessage[]; last: number };
-        const fresh = body.messages || [];
-        const wasFirst = firstLoadRef.current;
-        firstLoadRef.current = false;
-        if (!fresh.length) return;
-        sinceRef.current = body.last;
-        setMessages(prev => [...prev, ...fresh].slice(-KEEP_MESSAGES));
-        if (openRef.current) markRead(body.last);
-        else setUnread(n => n + unreadCount(fresh, lastSeenRef.current));
-        arriveRef.current?.(fresh, wasFirst, ownIdsRef.current);
+        if (r.ok) {
+          const value = await r.json();
+          if (Array.isArray(value?.messages) && Number.isSafeInteger(value.last)) body = value;
+        }
       } catch {
-        /* комната недоступна — лента просто не пополняется */
+        // Сетевой сбой и неразбираемый ответ считаются неудачным опросом.
       }
+      const before = healthRef.current;
+      const next = recordRoomPoll(before, body ? Date.now() : null);
+      healthRef.current = next;
+      if (before.failures < ROOM_FAILURE_THRESHOLD && next.failures === ROOM_FAILURE_THRESHOLD) {
+        setRoomUnavailable({ lastSuccessAt: next.lastSuccessAt });
+      } else if (body && before.failures === ROOM_FAILURE_THRESHOLD) {
+        setRoomUnavailable(null);
+      }
+      if (!body) return;
+
+      const wasFirst = firstLoadRef.current;
+      firstLoadRef.current = false;
+      if (!body.messages.length) return;
+      const { messages: fresh, last } = body;
+      sinceRef.current = last;
+      setMessages(prev => [...prev, ...fresh].slice(-KEEP_MESSAGES));
+      if (openRef.current) markRead(last);
+      else setUnread(n => n + unreadCount(fresh, lastSeenRef.current));
+      arriveRef.current?.(fresh, wasFirst, ownIdsRef.current);
     } finally {
       busyRef.current = false;
     }
@@ -153,5 +169,5 @@ export function useRoomFeed({ open, keepAliveWhenHidden, onArrive }: UseRoomFeed
     }
   }, [markRead, poll]);
 
-  return { messages, unread, sending, send, resyncPoll };
+  return { messages, unread, sending, send, resyncPoll, roomUnavailable };
 }

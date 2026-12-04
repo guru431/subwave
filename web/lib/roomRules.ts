@@ -92,3 +92,15 @@ export function mergeFeed(messages: RoomMessage[], events: FeedItem[], limit: nu
   const merged = [...fromRoom, ...events].sort((a, b) => a.at - b.at);
   return limit <= 0 ? [] : merged.slice(-limit);
 }
+export const ROOM_FAILURE_THRESHOLD = 2;
+
+export interface RoomPollHealth {
+  failures: number;
+  lastSuccessAt: number | null;
+}
+
+export function recordRoomPoll(previous: RoomPollHealth, successAt: number | null): RoomPollHealth {
+  return successAt === null
+    ? { ...previous, failures: Math.min(previous.failures + 1, ROOM_FAILURE_THRESHOLD) }
+    : { failures: 0, lastSuccessAt: successAt };
+}

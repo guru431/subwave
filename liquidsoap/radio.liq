@@ -40,6 +40,7 @@ def ensure_tmp_dir(p) =
 end
 
 np_tmp_dir = ensure_tmp_dir("#{state_dir}/tmp/now-playing")
+queue_read_tmp_dir = ensure_tmp_dir("#{state_dir}/tmp/next-read")
 jingle_tmp_dir = ensure_tmp_dir("#{state_dir}/tmp/jingle")
 # Second dir for the SAME marker file: jingle-playing.json has two writers (the
 # rotate's on_metadata and jingle_now_queue's hook) whose feeds can overlap
@@ -323,6 +324,19 @@ protocol.add(temporary=true, syntax="subhttp:<full url>", doc="Navidrome stream 
 dj_queue = request.queue(id="dj_queue")
 jingle_now_queue = request.queue(id="jingle_now_queue")
 
+def write_queue_read_marker() =
+  try
+    file.write(
+      data=json.stringify(compact=true, {readAt = time()}),
+      atomic=true,
+      temp_dir=queue_read_tmp_dir,
+      "#{state_dir}/next-read.json"
+    )
+  catch err do
+    log(label="subwave", level=2, "Could not record the last queue read")
+  end
+end
+
 def poll_queue() =
   try
     if file.exists("#{state_dir}/next.txt") then
@@ -331,6 +345,7 @@ def poll_queue() =
       if contents != "" then
         log("Queueing: #{redact_subhttp_uri(contents)}")
         ignore(dj_queue.push(request.create(contents)))
+        write_queue_read_marker()
       end
     end
   catch err do

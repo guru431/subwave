@@ -33,6 +33,9 @@
 | `GET /push/key` | открытый ключ VAPID для `PushManager.subscribe()` |
 | `POST /push/subscribe` | `{subscription}` + заголовки личности → 201; повторная подписка обновляет имя |
 | `POST /push/unsubscribe` | `{endpoint}` → `{"ok": true, "removed": …}` |
+| `POST /push/request` | `{requestId, subscription}` → 201 для отдельного уведомления о заказе |
+| `POST /push/request/status` | `{requestIds, endpoint}` → список `watching` для слушателя и устройства |
+| `POST /push/request/unwatch` | `{requestId, endpoint}` → убирает подписку на один заказ для слушателя и устройства |
 | `GET /dislikes` | отметки «не нравится» этого слушателя по песням окна станции |
 | `POST /dislikes` | `{songId, kind, on}` + заголовки личности — поставить или снять отметку |
 | `GET /admin/dislikes` | предложения блокировки для владельца: `{artists, tracks}` |

@@ -50,6 +50,8 @@ sfx_queue = dj_queue
 has_leadin = false
 leadin_path = ""
 def write_pause_voice_accepted(_) = () end
+queue_reads = ref(0)
+def write_queue_read_marker() = queue_reads := queue_reads() + 1 end
 def redact_subhttp_uri(uri) = uri end
 '''
     names = ["poll_queue", "poll_jingle_now", "poll_voice", "poll_intro", "poll_sfx"]
@@ -62,7 +64,7 @@ def redact_subhttp_uri(uri) = uri end
     code += pollers + "\n"
     for name in names:
         code += f"failing := true\n{name}()\nfailing := false\n{name}()\n"
-    code += 'assert(queued() == 5)\nprint("HARNESS_OK")\n'
+    code += 'assert(queued() == 5)\nassert(queue_reads() == 1)\nprint("HARNESS_OK")\n'
     run_harness(code)
 
 

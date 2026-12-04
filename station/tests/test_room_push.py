@@ -17,6 +17,7 @@ import urllib.parse
 import urllib.request
 from http.server import ThreadingHTTPServer
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from cryptography.hazmat.primitives import hashes
@@ -520,6 +521,38 @@ def test_receipt_push_validates_capability_without_subscribing_to_chat(room, mon
     assert call(base, "/push/request", {"requestId": "../settings", "subscription": _subscription()})[0] == 400
     assert asked == [request_id]
     assert call(base, "/push/request", {"requestId": request_id, "subscription": _subscription("http://127.0.0.1/x")})[0] == 400
+
+
+def test_unwatch_one_receipt_preserves_the_other_receipt_and_chat(room, monkeypatch):
+    base, store, notifier, delivered = room
+    first = "11111111-1111-4111-8111-111111111111"
+    second = "22222222-2222-4222-8222-222222222222"
+    subscription = _subscription()
+    monkeypatch.setattr(server_mod.receipt_push, "fetch_receipt",
+                        lambda url, key: {"phase": "queued"})
+    assert call(base, "/push/subscribe", {"subscription": subscription})[0] == 201
+    for request_id in (first, second):
+        assert call(base, "/push/request", {"requestId": request_id, "subscription": subscription})[0] == 201
+
+    status = {"requestIds": [first, second], "endpoint": subscription["endpoint"]}
+    cancel = {"requestId": first, "endpoint": subscription["endpoint"]}
+    assert call(base, "/push/request/status", status) == (200, {"watching": [first, second]})
+    assert call(base, "/push/request/status", status, listener="petya") == (200, {"watching": []})
+    assert call(base, "/push/request/unwatch", cancel, listener="petya")[0] == 200
+    assert call(base, "/push/request/status", status) == (200, {"watching": [first, second]})
+
+    for _ in range(2):
+        assert call(base, "/push/request/unwatch", cancel) == (200, {"ok": True})
+    assert call(base, "/push/request/status", status) == (200, {"watching": [second]})
+
+    receipt_deliveries = []
+    sender = SimpleNamespace(sender=lambda sub, payload, *_: receipt_deliveries.append(payload) or 201,
+                             vapid=notifier.vapid, subject=notifier.subject)
+    watch = server_mod.receipt_push.RequestWatch(store, sender, lambda _: {"phase": "aired"})
+    assert watch.tick() == 1
+    assert [payload["tag"] for payload in receipt_deliveries] == ["subwave-request-" + second]
+    assert call(base, "/messages", {"text": "Аня, привет!"}, listener="petya", name="Петя")[0] == 201
+    assert len(delivered) == 1 and delivered[0][0] == "anya"
 
 
 def test_subscribe_then_a_message_from_another_reaches_the_subscriber(room):

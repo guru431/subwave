@@ -47,3 +47,25 @@ def test_receipt_notification_is_durable_private_and_retries_until_delivered(tmp
         assert deliveries[0]["title"] == "Ваш заказ в эфире"
     finally:
         store.close()
+
+
+def test_unwatch_while_fetching_receipt_suppresses_delivery(tmp_path, monkeypatch):
+    store_mod, receipt_push = load("store"), load("receipt_push")
+    now = datetime(2026, 11, 1, tzinfo=timezone.utc)
+    store = store_mod.Store(str(tmp_path / "room.db"), now=now)
+    sub = {"endpoint": "https://push.test/token", "p256dh": "key", "auth": "auth"}
+    assert store.watch_request("one", sub, "listener", 10, 1, now=now)
+    pending = store.pending_request_push
+    monkeypatch.setattr(store, "pending_request_push", lambda: pending(now=now))
+    deliveries = []
+
+    def fetch(request_id):
+        store.unwatch_request(request_id, sub["endpoint"], "listener")
+        return {"phase": "aired"}
+
+    notifier = SimpleNamespace(sender=lambda *args: deliveries.append(args) or 201, vapid=None, subject="")
+    try:
+        assert receipt_push.RequestWatch(store, notifier, fetch).tick() == 0
+        assert deliveries == []
+    finally:
+        store.close()

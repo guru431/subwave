@@ -158,6 +158,7 @@ export const config = {
   },
   liquidsoap: {
     queueFile: `${STATE_DIR}/next.txt`,
+    queueReadFile: `${STATE_DIR}/next-read.json`,
     // Priority handoff for an operator-triggered jingle. Separate from next.txt so
     // Liquidsoap can choose it before an already-filled dj_queue.
     jingleFile: `${STATE_DIR}/jingle-now.txt`,

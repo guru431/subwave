@@ -418,8 +418,25 @@ class Store:
             if total >= cap or own >= per_listener:
                 return False
             self.db.execute("INSERT INTO request_push VALUES (?, ?, ?, ?, ?)",
-                            (request_id, sub["endpoint"], listener, json.dumps(sub), _iso(moment)))
+                            (request_id, sub["endpoint"], listener, json.dumps(sub),
+                             moment.astimezone(timezone.utc).isoformat(timespec="microseconds")))
         return True
+
+    def request_push_status(self, request_ids: list[str], endpoint: str, listener: str) -> list[str]:
+        if not request_ids:
+            return []
+        placeholders = ",".join("?" for _ in request_ids)
+        with self.lock:
+            rows = self.db.execute(
+                f"SELECT request_id FROM request_push WHERE request_id IN ({placeholders}) "
+                "AND endpoint=? AND listener_id=?", (*request_ids, endpoint, listener)).fetchall()
+        return [row["request_id"] for row in rows]
+
+    def unwatch_request(self, request_id: str, endpoint: str, listener: str) -> None:
+        with self.lock, self.db:
+            self.db.execute(
+                "DELETE FROM request_push WHERE request_id=? AND endpoint=? AND listener_id=?",
+                (request_id, endpoint, listener))
 
     def pending_request_push(self, now: datetime | None = None) -> list[dict]:
         moment = now or datetime.now(timezone.utc)
@@ -427,9 +444,17 @@ class Store:
             self.db.execute("DELETE FROM request_push WHERE created_at < ?", (_iso(moment - timedelta(days=7)),))
             return [dict(r) for r in self.db.execute("SELECT * FROM request_push")]
 
-    def finish_request_push(self, request_id: str, endpoint: str) -> None:
+    def request_push_current(self, row: dict) -> bool:
+        with self.lock:
+            return self.db.execute(
+                "SELECT 1 FROM request_push WHERE request_id=? AND endpoint=? AND created_at=?",
+                (row["request_id"], row["endpoint"], row["created_at"])).fetchone() is not None
+
+    def finish_request_push(self, row: dict) -> None:
         with self.lock, self.db:
-            self.db.execute("DELETE FROM request_push WHERE request_id=? AND endpoint=?", (request_id, endpoint))
+            self.db.execute(
+                "DELETE FROM request_push WHERE request_id=? AND endpoint=? AND created_at=?",
+                (row["request_id"], row["endpoint"], row["created_at"]))
 
     def all_dislikes(self) -> list[dict]:
         with self.lock:

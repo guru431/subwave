@@ -26,15 +26,20 @@ async function waitForConsumed(path: string, maxWaitMs: number) {
   while (Date.now() - start < maxWaitMs) {
     try {
       await stat(path);
-    } catch {
-      return; // liquidsoap deleted it — file gone, safe to write next
+    } catch (error) {
+      if (maxWaitMs !== Infinity || (error as NodeJS.ErrnoException).code === 'ENOENT') return;
+      throw error;
     }
     await sleep(100);
   }
-  // Timed out — file still on disk. Caller proceeds anyway.
+  // Time-sensitive voice and jingle writes keep their bounded wait.
 }
 
-export async function writeHandoff(path: string, contents: string, { maxWaitMs = 1500 } = {}) {
+export async function writeHandoff(
+  path: string,
+  contents: string,
+  { maxWaitMs = 1500, stillNeeded = () => true }: { maxWaitMs?: number; stillNeeded?: () => boolean } = {},
+) {
   const prev = _handoffChains.get(path) || Promise.resolve();
   const next = prev
     .catch(() => undefined)
@@ -43,18 +48,28 @@ export async function writeHandoff(path: string, contents: string, { maxWaitMs =
       // file doesn't exist (the common case — liquidsoap polled in the
       // meantime, or this is the first write of the session), this returns
       // immediately.
-      if (existsSync(path)) await waitForConsumed(path, maxWaitMs);
+      if (path === config.liquidsoap.queueFile) {
+        // A pending music item can be followed by its transition clip. Keep
+        // their order even if the mixer pauses for longer than a poll window.
+        await waitForConsumed(path, Infinity);
+      } else if (existsSync(path)) {
+        await waitForConsumed(path, maxWaitMs);
+      }
+      if (!stillNeeded()) return false;
       // Write-to-temp + rename so liquidsoap's poll never observes a
       // half-written (or truncated-but-empty) file — its poll handlers read,
       // DELETE, then check non-empty, so a poll landing mid-write would drop
       // this handoff silently. rename(2) is atomic on the same volume.
       await writeFileAtomic(path, contents);
+      return true;
     });
   // Hold the slot until liquidsoap consumes THIS write too, so the next
   // queued writer waits for the audio to land, not just for the write call to
   // return. Errors don't break the chain — the .catch above ensures the next
   // writer still gets its turn.
-  const release = next.then(() => waitForConsumed(path, maxWaitMs).catch(() => undefined));
+  const release = next.then(written => {
+    if (written) return waitForConsumed(path, maxWaitMs).catch(() => undefined);
+  });
   // The caller owns `next` and must see a failed write. The internal tail is
   // bookkeeping only: keep it fulfilled so a rejected write neither becomes
   // an unhandled rejection nor poisons the next writer for this file.

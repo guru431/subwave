@@ -296,7 +296,7 @@ export function deleteStation(root: string, id: string): void {
 // too: a days-old now-playing.json would be served as the current track until
 // the first on_meta fires.
 const STALE_IPC_FILES = [
-  'next.txt', 'jingle-now.txt', 'say.txt', 'intro.txt', 'sfx.txt',
+  'next.txt', 'next-read.json', 'jingle-now.txt', 'say.txt', 'intro.txt', 'sfx.txt',
   'now-playing.json', 'jingle-playing.json', 'bed-playing.json', 'pause-talk-playing.json',
   'music-starved.json',
 ];

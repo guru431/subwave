@@ -202,6 +202,22 @@ export default function DebugPanel() {
             </Card>
 
             <Card title="Upcoming queue" sub={`${data.queue?.upcoming?.length ?? 0} tracks`}>
+              {data.queue?.handoff && (
+                <dl className="mb-3 text-xs text-muted">
+                  <div className="flex flex-wrap gap-x-2">
+                    <dt>Mixer handoff</dt>
+                    <dd>{data.queue.handoff.state === 'waiting'
+                      ? `Waiting for mixer (${((data.queue.handoff.pendingAgeMs ?? 0) / 1000).toFixed(1)} s)`
+                      : data.queue.handoff.state === 'idle' ? 'No file pending' : 'Unavailable'}</dd>
+                  </div>
+                  <div className="flex flex-wrap gap-x-2">
+                    <dt>Last mixer read</dt>
+                    <dd>{data.queue.handoff.lastReadAt
+                      ? <time dateTime={data.queue.handoff.lastReadAt}>{data.queue.handoff.lastReadAt.replace('T', ' ').replace('Z', ' UTC')}</time>
+                      : 'Unknown'}</dd>
+                  </div>
+                </dl>
+              )}
               {(data.queue?.upcoming?.length ?? 0) === 0 ? (
                 <span className="field-hint italic">queue empty</span>
               ) : (

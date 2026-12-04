@@ -36,6 +36,7 @@ interface DebugQueue {
   upcoming?: DebugQueueEntry[];
   djLog?: DjLogEntry[];
   djLogCount?: number;
+  handoff?: { state: 'waiting' | 'idle' | 'unknown'; pendingAgeMs: number | null; lastReadAt: string | null };
 }
 
 interface DebugTtsSpoken {

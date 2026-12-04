@@ -31,7 +31,7 @@ class RequestWatch:
             try:
                 receipt = self.fetch(row["request_id"])
                 if receipt is None:
-                    self.store.finish_request_push(row["request_id"], row["endpoint"])
+                    self.store.finish_request_push(row)
                     continue
                 phase = receipt.get("phase")
                 if phase not in TERMINAL:
@@ -39,13 +39,16 @@ class RequestWatch:
                 track = receipt.get("track") or {}
                 body = (f"{track.get('artist') or ''} — {track.get('title') or ''}" if phase == "aired"
                         else receipt.get("message") or receipt.get("ack") or "Откройте квитанцию заказа.")
+                # The listener may cancel while the controller status is in flight.
+                if not self.store.request_push_current(row):
+                    continue
                 status = self.notifier.sender(json.loads(row["subscription"]), {
                     "title": "Ваш заказ в эфире" if phase == "aired" else "Результат заказа",
                     "body": body[:180], "tag": "subwave-request-" + row["request_id"],
                     "url": "/?request=1",
                 }, self.notifier.vapid, self.notifier.subject)
                 if 200 <= status < 300 or status in (404, 410):
-                    self.store.finish_request_push(row["request_id"], row["endpoint"])
+                    self.store.finish_request_push(row)
                     sent += 1
             except Exception as e:
                 # Не журналировать capability и endpoint, включая текст сетевой ошибки.

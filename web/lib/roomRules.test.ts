@@ -9,12 +9,15 @@ import {
   turnKey,
   djChatReplies,
   mergeFeed,
+  recordRoomPoll,
+  ROOM_FAILURE_THRESHOLD,
   type RoomMessage,
   type FeedItem,
 } from './roomRules';
 import type { SessionTurn } from './types';
 
 let failures = 0;
+const firstReply = Date.parse('2026-09-22T12:00:00Z');
 function test(name: string, fn: () => void) {
   try {
     fn();
@@ -24,6 +27,22 @@ function test(name: string, fn: () => void) {
     console.error(`  ✗ ${name}\n      ${(err as Error)?.message || err}`);
   }
 }
+
+test('предупреждает со второго неудачного опроса и восстанавливается после ответа', () => {
+  let state = recordRoomPoll({ failures: 0, lastSuccessAt: null }, firstReply);
+  state = recordRoomPoll(state, null);
+  assert.equal(state.failures, 1);
+  state = recordRoomPoll(state, null);
+  assert.deepEqual(state, { failures: ROOM_FAILURE_THRESHOLD, lastSuccessAt: firstReply });
+  state = recordRoomPoll(state, firstReply + 15_000);
+  assert.deepEqual(state, { failures: 0, lastSuccessAt: firstReply + 15_000 });
+});
+
+test('при сбое до первого ответа время последней связи остаётся неизвестным', () => {
+  const firstFailure = recordRoomPoll({ failures: 0, lastSuccessAt: null }, null);
+  assert.deepEqual(recordRoomPoll(firstFailure, null),
+    { failures: ROOM_FAILURE_THRESHOLD, lastSuccessAt: null });
+});
 
 function msg(id: number, text: string, name = 'Аня', at = '2026-09-22T12:00:00+00:00'): RoomMessage {
   return { id, at, name, text };

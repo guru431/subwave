@@ -7,11 +7,15 @@ import type { QueueItem } from '../src/broadcast/queue/types.js';
 
 const dir = mkdtempSync(join(tmpdir(), 'subwave-track-markers-'));
 process.env.STATE_DIR = dir;
-after(() => rmSync(dir, { recursive: true, force: true }));
 
 const { config } = await import('../src/config.js');
 const { queue } = await import('../src/broadcast/queue.js');
 const { readReceipt, saveReceipt } = await import('../src/broadcast/request-receipts.js');
+const library = await import('../src/music/library.js');
+after(() => {
+  library.shutdown();
+  rmSync(dir, { recursive: true, force: true });
+});
 const NOW = Date.parse('2026-11-18T12:00:00Z');
 const song = { id: 'studio', title: 'Song', artist: 'Artist', duration: 300 };
 const marker = { title: song.title, artist: song.artist, subsonic_id: song.id };

@@ -12,6 +12,9 @@
     GET  /push/key                    → {"key": "<открытый ключ VAPID>"}
     POST /push/subscribe              → {"ok": true}   (201; тело — {subscription})
     POST /push/unsubscribe            → {"ok": true, "removed": …}   (тело — {endpoint})
+    POST /push/request                → {"ok": true}   (201; {requestId, subscription})
+    POST /push/request/status         → {"watching": [...]}   ({requestIds, endpoint})
+    POST /push/request/unwatch        → {"ok": true}   ({requestId, endpoint})
     GET  /dislikes                    → {"marks": {songId: {"track", "artist"}}}
     POST /dislikes                    → {"songId", "track", "artist"}   (тело — {songId, kind, on})
     GET  /admin/dislikes              → {"artists": [...], "tracks": [...]}   (пароль владельца)
@@ -435,6 +438,7 @@ def build_handler(store: Store, config: Config):
         def do_POST(self) -> None:
             path = self._path()
             if path not in ("/messages", "/push/subscribe", "/push/unsubscribe", "/push/request",
+                            "/push/request/status", "/push/request/unwatch",
                             "/dislikes", "/admin/dislikes/decide"):
                 self._send(404, {"error": "not found"}, close=True)
                 return
@@ -453,6 +457,10 @@ def build_handler(store: Store, config: Config):
                 self._push_unsubscribe(body)
             elif path == "/push/request":
                 self._watch_request(body, listener)
+            elif path == "/push/request/status":
+                self._request_watch_status(body, listener)
+            elif path == "/push/request/unwatch":
+                self._unwatch_request(body, listener)
             elif path == "/dislikes":
                 self._dislike(body, listener)
             elif not self._admin_refused():
@@ -580,6 +588,24 @@ def build_handler(store: Store, config: Config):
                 self._send(429, {"error": "слишком много ожидающих уведомлений"})
                 return
             self._send(201, {"ok": True})
+
+        def _request_watch_status(self, body: dict, listener: str) -> None:
+            request_ids, endpoint = body.get("requestIds"), body.get("endpoint")
+            if (not isinstance(endpoint, str) or not endpoint or
+                not isinstance(request_ids, list) or len(request_ids) > 20 or
+                any(not isinstance(i, str) or not re.fullmatch(r"[a-f0-9-]{36}", i) for i in request_ids)):
+                self._send(400, {"error": "неверная подписка или квитанции"})
+                return
+            self._send(200, {"watching": store.request_push_status(request_ids, endpoint, listener)})
+
+        def _unwatch_request(self, body: dict, listener: str) -> None:
+            request_id, endpoint = body.get("requestId"), body.get("endpoint")
+            if (not isinstance(endpoint, str) or not endpoint or
+                not isinstance(request_id, str) or not re.fullmatch(r"[a-f0-9-]{36}", request_id)):
+                self._send(400, {"error": "неверная подписка или квитанция"})
+                return
+            store.unwatch_request(request_id, endpoint, listener)
+            self._send(200, {"ok": True})
 
         def _push_unsubscribe(self, body: dict) -> None:
             endpoint = body.get("endpoint")

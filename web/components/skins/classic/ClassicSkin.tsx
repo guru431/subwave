@@ -407,7 +407,8 @@ export default function ClassicSkin({ portalNode }: SkinProps) {
           />
         )}
         {drawer === 'schedule' && <ScheduleDrawer activeShow={activeShow} context={context} />}
-        {drawer === 'chat'     && <ChatDrawer items={chatItems} send={room.send} sending={room.sending} />}
+        {drawer === 'chat'     && <ChatDrawer items={chatItems} send={room.send} sending={room.sending}
+          roomUnavailable={room.roomUnavailable} />}
       </Sheet>
 
       <AnimatePresence>

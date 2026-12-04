@@ -5,6 +5,7 @@ import { listener, setNotifyEnabled, LISTENER_NAME_MAX } from '@/lib/listener';
 import { askPermission, notifyState, readEnv, type NotifyState } from '@/lib/roomNotify';
 import { disablePush, enablePush, pushLost, renewPush, watchPushLost } from '@/lib/roomPush';
 import type { FeedItem } from '@/lib/roomRules';
+import type { RoomFeed } from '@/hooks/useRoomFeed';
 
 const TEXT_MAX = 280;        // та же цифра, что у заказа (REQUEST_TEXT_MAX)
 const AT_BOTTOM_PX = 40;     // ближе к дну — читатель «внизу», лента его догоняет
@@ -23,9 +24,10 @@ export interface ChatDrawerProps {
   items: FeedItem[];
   send: (text: string, name: string) => Promise<string | null>;
   sending: boolean;
+  roomUnavailable: RoomFeed['roomUnavailable'];
 }
 
-export default function ChatDrawer({ items, send, sending }: ChatDrawerProps) {
+export default function ChatDrawer({ items, send, sending, roomUnavailable }: ChatDrawerProps) {
   const [text, setText] = useState('');
   const [name, setName] = useState('');
   const [problem, setProblem] = useState<string | null>(null);
@@ -107,6 +109,16 @@ export default function ChatDrawer({ items, send, sending }: ChatDrawerProps) {
 
   return (
     <div className="flex h-full flex-col gap-3">
+      {roomUnavailable && (
+        <p role="status" className="text-xs text-vermilion">
+          Связь с чатом временно потеряна.
+          {roomUnavailable.lastSuccessAt !== null && (
+            <> Последний ответ комнаты <time dateTime={new Date(roomUnavailable.lastSuccessAt).toISOString()}>
+              {new Date(roomUnavailable.lastSuccessAt).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}
+            </time>.</>
+          )}
+        </p>
+      )}
       {/* role=log: новые строки скринридер объявляет сам, не перебивая */}
       <div
         ref={feedRef}
@@ -115,7 +127,7 @@ export default function ChatDrawer({ items, send, sending }: ChatDrawerProps) {
         aria-live="polite"
         className="min-h-0 flex-1 overflow-y-auto"
       >
-        {items.length === 0 ? (
+        {!roomUnavailable && items.length === 0 ? (
           <div className="text-[13px] leading-relaxed text-muted">
             Пока тихо. Напишите — ведущий читает чат и отвечает в эфире.
           </div>

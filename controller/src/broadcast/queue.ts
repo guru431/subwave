@@ -17,7 +17,7 @@ import { randomBytes } from 'node:crypto';
 import { basename } from 'node:path';
 import { config } from '../config.js';
 import { receiptPreventsResend, saveReceipt } from './request-receipts.js';
-import { writeFileAtomic } from '../util/atomic-file.js';
+import { createSerialFileWriter } from '../util/atomic-file.js';
 import * as subsonic from '../music/subsonic.js';
 import * as mix from '../music/mix.js';
 import * as library from '../music/library.js';
@@ -399,7 +399,7 @@ const PENDING_JINGLE_TTL_MS = 30 * 60 * 1000;
 const HANDOFF_BOUNDARY_WAIT_MS = 2 * 60_000;
 
 // transitions far more often — a working DJ talks across most of them.
-class Queue {
+export class Queue {
   upcoming: QueueItem[] = [];  // request items pushed by listeners, not yet playing
   current: QueueItem | null = null;    // what's broadcasting right now (request or auto)
   history: QueueItem[] = [];   // finished tracks, newest first
@@ -428,6 +428,8 @@ class Queue {
   _recentEffects: string[] = [];  // the model's last few transition CHOICES — anti-streak guard + fed back into the pick event turn
   _persistTimer: NodeJS.Timeout | null = null; // debounce for the queue.json snapshot
   _recentPlaysTimer: NodeJS.Timeout | null = null; // debounce for the recent-plays.json sidecar
+  private readonly _writeQueueSnapshot = createSerialFileWriter(config.queue.file);
+  private readonly _writeRecentPlaysSnapshot = createSerialFileWriter(config.queue.recentPlaysFile);
   _recentPlays: RecentPlay[] = [];
   _emptyDjQueueStreak = 0;      // consecutive reconcile checks seeing an empty dj_queue while sent items remain — see reconcileWithDjQueue
   _resolveFailStreak = 0;       // consecutive pushes Liquidsoap never resolved — re-pick budget, see onPushResolveFailed
@@ -560,7 +562,7 @@ class Queue {
     this._persistTimer = setTimeout(async () => {
       this._persistTimer = null;
       try {
-        await writeFileAtomic(config.queue.file, JSON.stringify({
+        await this._writeQueueSnapshot(JSON.stringify({
           upcoming: this.upcoming,
           current: this.current,
           history: this.history,
@@ -593,8 +595,7 @@ class Queue {
     this._recentPlaysTimer = setTimeout(async () => {
       this._recentPlaysTimer = null;
       try {
-        await writeFileAtomic(config.queue.recentPlaysFile,
-          JSON.stringify(this._recentPlays, null, 2));
+        await this._writeRecentPlaysSnapshot(JSON.stringify(this._recentPlays, null, 2));
       } catch (err) {
         console.error('[queue] recent-plays persist failed:', (err as Error).message);
       }
@@ -2221,10 +2222,10 @@ class Queue {
         if (trim.cueInSec != null || trim.cueOutSec != null) {
           this.log('mix', `silence trimmed on "${item.track.title}"${trim.cueInSec != null ? ` head ${trim.cueInSec}s` : ''}${trim.cueOutSec != null ? ` tail from ${trim.cueOutSec}s` : ''}`);
         }
-        // Queue-file writes wait longer than the default 1.5s: with a clip
-        // following, two back-to-back writes are the norm and one missed
-        // 1.0s poll must not overwrite an unconsumed handoff.
-        await writeHandoff(config.liquidsoap.queueFile, uri, { maxWaitMs: 5000 });
+        await writeHandoff(config.liquidsoap.queueFile, uri);
+        item.sent = true;
+        this._drainingItem = null;
+        this.persist();
         if (item.stemBlend) {
           // The clip rides right behind its outgoing track, annotated as the
           // INCOMING track so now-playing flips when the blend begins. Reuse
@@ -2233,13 +2234,17 @@ class Queue {
           // cancel in that window would land the clip's annotation on
           // whatever item slid into the slot (the clip would air carrying an
           // unrelated track's identity).
+          let clipQueued = false;
           if (successor && this.upcoming.includes(successor)) {
             const clipUri = subsonic.getClipUri(
               successor.track, item.stemBlend.clipPath, stemBlend.CLIP_SEAM_CROSS_SEC,
               successor.playId ??= randomBytes(12).toString('hex'),
             );
-            await writeHandoff(config.liquidsoap.queueFile, clipUri, { maxWaitMs: 5000 });
-          } else {
+            clipQueued = await writeHandoff(config.liquidsoap.queueFile, clipUri, {
+              stillNeeded: () => this.upcoming.includes(successor),
+            });
+          }
+          if (!clipQueued) {
             // Successor cancelled between the render and the clip write: skip
             // the clip. The early cue_out already annotated on the outgoing
             // track airs as the accepted abrupt-but-crossfaded exit; dropping
@@ -2247,11 +2252,9 @@ class Queue {
             // honest about "no clip queued".
             delete item.stemBlend;
             this.log('mix', `stem-blend successor cancelled mid-handoff — clip skipped; "${item.track.title}" exits early into a plain crossfade`);
+            this.persist();
           }
         }
-        item.sent = true;
-        this._drainingItem = null;
-        this.persist();  // record the sent flag — these are now live in dj_queue
 
         // `sent` means "handed over", NOT "playable": Liquidsoap drops a
         // request it cannot resolve, and nothing else tells the controller
@@ -2260,8 +2263,7 @@ class Queue {
         // hold the sender mutex.
         void this.verifyPushResolved(item);
 
-        // writeHandoff already waited for Liquidsoap's poll to consume the
-        // file before returning, so no extra sleep needed here.
+        // The handoff writer waits for the slot before publishing the next item.
       }
     } finally {
       this.senderBusy = false;
@@ -2753,7 +2755,7 @@ class Queue {
       // the mixer. queue.json's ordinary 500ms debounce is too late here.
       await writePauseTalkCommit(p);
       const uri = `annotate:subwave_kind="pause-talk",subwave_pause_id="${pauseId}",liq_cross_duration="${PAUSE_TALK_EXIT_CROSS_SEC.toFixed(2)}":${path}`;
-      await writeHandoff(config.liquidsoap.queueFile, uri, { maxWaitMs: 5000 });
+      await writeHandoff(config.liquidsoap.queueFile, uri);
       item.pauseDelaySec = p.pauseDelaySec;
       this.log('scheduler', `Pause-and-talk break armed for ${p.kind} (${Math.round(voiceWindowMs / 1000)}s voice window)`);
       return true;

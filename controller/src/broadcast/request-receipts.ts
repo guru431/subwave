@@ -56,11 +56,12 @@ export function readReceipt(id: string, now = Date.now()): Receipt | null {
   return row && row.createdAt >= now - RETENTION_MS ? { ...row } : null;
 }
 
-// Recovery must respect a durable withdrawal or mixer failure even if the
-// controller stopped before the debounced queue snapshot removed the item.
+// The receipt can reach disk before the debounced queue snapshot.
 export function receiptPreventsResend(id: string): boolean {
   load();
-  return rows[id]?.cancelledByListener === true || rows[id]?.failureReason === 'audio-unavailable';
+  const row = rows[id];
+  return !!row && (terminal.has(row.phase) || row.cancelledByListener === true
+    || row.failureReason === 'audio-unavailable');
 }
 
 export function saveReceipt(id: string, patch: Partial<Omit<Receipt, 'id'>>, now = Date.now()): void {

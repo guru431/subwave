@@ -24,6 +24,7 @@ import * as subsonicLog from '../music/subsonic-log.js';
 import { getFullContext } from '../context.js';
 import * as settings from '../settings.js';
 import { queue } from '../broadcast/queue.js';
+import { queueHandoffStatus } from '../broadcast/queue/handoff-status.js';
 import * as session from '../broadcast/session.js';
 import { budgetStatus } from '../broadcast/dj-budget.js';
 import { voiceStatus } from '../broadcast/voice-policy.js';
@@ -113,6 +114,7 @@ async function buildDebugSnapshot(req: express.Request): Promise<any> {
     djLog: queue.djLog.slice(0, 30),
     autoPick: queue.autoPick,
     pickerBusy: queue.pickerBusy,
+    handoff: await queueHandoffStatus(),
   };
 
   // Capture the full source array so the per-mount block below reuses it

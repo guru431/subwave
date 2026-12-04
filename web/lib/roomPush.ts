@@ -212,3 +212,34 @@ export async function watchRequestPush(requestId: string): Promise<boolean> {
     return response.ok;
   } catch { return false; }
 }
+
+async function requestPushEndpoint(): Promise<string | null> {
+  if (!pushSupported()) return null;
+  const reg = await navigator.serviceWorker.getRegistration();
+  return (await reg?.pushManager.getSubscription())?.endpoint ?? null;
+}
+
+export async function requestPushStatus(requestIds: string[]): Promise<string[] | null> {
+  if (!requestIds.length) return [];
+  try {
+    const endpoint = await requestPushEndpoint();
+    if (!endpoint) return [];
+    const response = await fetch(`${ROOM}/push/request/status`, {
+      method: 'POST', headers: headers(), body: JSON.stringify({ requestIds, endpoint }),
+    });
+    if (!response.ok) return null;
+    const { watching } = await response.json();
+    return Array.isArray(watching) ? watching : null;
+  } catch { return null; }
+}
+
+export async function unwatchRequestPush(requestId: string): Promise<boolean> {
+  try {
+    const endpoint = await requestPushEndpoint();
+    if (!endpoint) return true;
+    const response = await fetch(`${ROOM}/push/request/unwatch`, {
+      method: 'POST', headers: headers(), body: JSON.stringify({ requestId, endpoint }),
+    });
+    return response.ok;
+  } catch { return false; }
+}
