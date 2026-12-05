@@ -38,7 +38,11 @@ const { isScheduledBackupName, scheduledBackupName } = await import('../src/back
 const app = express();
 app.use(express.json());
 app.use(router);
-const server = createServer(app);
+const server = createServer((req, res) => {
+  // Avoid reusing a test connection that expired during a slow fixture write.
+  res.setHeader('Connection', 'close');
+  app(req, res);
+});
 await new Promise<void>(r => { server.listen(0, '127.0.0.1', () => r()); });
 // unref, or the listening socket holds the event loop open and the test FILE
 // never exits — which under scripts/run-tests.ts (concurrency 1) wedges the

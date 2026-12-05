@@ -525,6 +525,14 @@ def test_receipt_push_validates_capability_without_subscribing_to_chat(room, mon
 
 def test_unwatch_one_receipt_preserves_the_other_receipt_and_chat(room, monkeypatch):
     base, store, notifier, delivered = room
+    handled = threading.Event()
+    on_message = notifier.on_message
+
+    def track_message(*args):
+        on_message(*args)
+        handled.set()
+
+    monkeypatch.setattr(notifier, "on_message", track_message)
     first = "11111111-1111-4111-8111-111111111111"
     second = "22222222-2222-4222-8222-222222222222"
     subscription = _subscription()
@@ -552,6 +560,7 @@ def test_unwatch_one_receipt_preserves_the_other_receipt_and_chat(room, monkeypa
     assert watch.tick() == 1
     assert [payload["tag"] for payload in receipt_deliveries] == ["subwave-request-" + second]
     assert call(base, "/messages", {"text": "Аня, привет!"}, listener="petya", name="Петя")[0] == 201
+    assert handled.wait(timeout=5)
     assert len(delivered) == 1 and delivered[0][0] == "anya"
 
 
