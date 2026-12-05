@@ -1554,7 +1554,9 @@ async function main() {
     const rendered: any = z.toJSONSchema(pickLike(), { target: 'draft-7', io: 'input' });
     assert.deepEqual(rendered.required.sort(), ['id', 'reason', 'say', 'transition']);
     // Nullable-ness and enum values survive too — the model still sees the contract.
-    assert.deepEqual(rendered.properties.say.anyOf.map((b: any) => b.type).sort(), ['null', 'string']);
+    const say = rendered.properties.say;
+    const sayTypes = Array.isArray(say.type) ? say.type : say.anyOf?.map((branch: { type: string }) => branch.type);
+    assert.deepEqual(sayTypes?.slice().sort(), ['null', 'string']);
     assert.deepEqual(rendered.properties.transition.anyOf[0].enum, ['normal', 'blend']);
     // Field descriptions still travel (they are the model's primary coaching channel).
     assert.equal(rendered.properties.id.description, 'the exact id');

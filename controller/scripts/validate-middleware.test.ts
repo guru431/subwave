@@ -124,15 +124,11 @@ test('flattenIssues surfaces an error on a field named like an Object.prototype 
 });
 
 test('flattenIssues surfaces an error on a field literally named __proto__', () => {
-  // An object literal can't carry a real own '__proto__' key, so both the
-  // schema shape and the input are built null-prototype.
-  const shape: Record<string, z.ZodTypeAny> = Object.create(null);
-  shape['__proto__'] = z.string({ error: 'proto must be a string' });
-  const input: Record<string, unknown> = Object.create(null);
-  input['__proto__'] = 1;
-  const r = z.object(shape).safeParse(input);
-  assert.equal(r.success, false);
-  const out = flattenIssues(r.error);
+  // Give the formatter a structured issue directly. Zod object schemas now
+  // discard this key before field validation.
+  const out = flattenIssues(new z.ZodError([
+    { code: 'custom', path: ['__proto__'], message: 'proto must be a string' },
+  ]));
   assert.equal(out['__proto__'], 'proto must be a string');
   // And the accumulator must not have been mutated into a prototype set.
   assert.equal(Object.getPrototypeOf(out), null);
