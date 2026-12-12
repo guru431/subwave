@@ -12,7 +12,8 @@ import * as subsonic from '../music/subsonic.js';
 import * as library from '../music/library.js';
 import { isInstrumental } from '../music/lyric-vocal.js';
 import * as settings from '../settings.js';
-import { runStationId, runHourlyCheck, runLink, runBanter, runProgrammeIntro, runProgrammeFeature, runProgrammeOutro, refreshAutoPlaylist, syncSkillCrons } from '../broadcast/scheduler.js';
+import { runStationId, runHourlyCheck, runLink, runBanter, runProgrammeIntro, runProgrammeFeature, runProgrammeOutro, refreshAutoPlaylist, syncSkillCrons, rehearsalStart, rehearseTalkHour } from '../broadcast/scheduler.js';
+import { getStationTimezone, isValidTimezone } from '../time.js';
 import { skillCatalog, runCapability, effectiveContextFields } from '../skills/_agent.js';
 import * as sfxLib from '../broadcast/sfx.js';
 import { loadSkills, loadedCapabilities, parseFrontmatter, parseTags, SEEDED_KINDS, RESERVED_KINDS, SLUG_RE, readTemplate, listCommunitySkills, readCommunitySkill } from '../skills/loader.js';
@@ -109,6 +110,24 @@ const SAY_TEXT_MAX = 500;
 // Duck level: 'dj-speak' → say.txt (heavy duck, solo DJ moment);
 // 'link' → intro.txt (light duck, voice over the track).
 const SAY_KINDS = ['dj-speak', 'link'];
+
+router.get('/dj/queue/timeline', requireAdmin, (_req, res) => {
+  res.json(queue.upcomingTimeline());
+});
+
+router.get('/dj/talk-rehearsal', requireAdmin, (req, res) => {
+  const { hour, timezone = getStationTimezone(), tracks = '' } = req.query;
+  if (typeof timezone !== 'string' || !isValidTimezone(timezone) || typeof hour !== 'string'
+      || typeof tracks !== 'string' || !/^(?:\d{1,2}(?:,\d{1,2}){0,59})?$/.test(tracks)) {
+    return res.status(400).json({ error: 'Choose a date, hour, time zone and track minutes from 0 to 59' });
+  }
+  const start = rehearsalStart(hour, timezone);
+  const boundaries = tracks ? tracks.split(',').map(Number) : [];
+  if (start == null || boundaries.some(minute => minute > 59)) {
+    return res.status(400).json({ error: 'The selected hour does not exist in this time zone or a track minute is outside 0–59' });
+  }
+  return res.json(rehearseTalkHour(start, boundaries));
+});
 
 router.get('/dj/skills', requireAdmin, (req, res) => {
   res.json({ skills: skillCatalog() });

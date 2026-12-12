@@ -3,6 +3,7 @@
 Ручки эфира выравнивают громкость (F5 на ~12 dB тише Chatterbox), /clone — нет:
 громкость digital_me выставляет сам tts.py, и срезанный здесь пик он не вернул бы.
 """
+import json
 import sys
 from pathlib import Path
 
@@ -91,6 +92,19 @@ def test_speak_returns_24k_wav_with_voice_header(voices):
     x, sr = A.decode_wav(r.wav)
     assert sr == 24000 and len(x) > 0
     assert r.headers == {"X-TTS-Voice-Used": "ru-host"}
+
+
+def test_chunk_diagnostics_report_numbers_without_the_script(voices):
+    log = []
+    service = S.Service(FakeEngine(db=-48), voices, "ru-host", FakeAccent(), W.Worker(),
+                        log=log.append, chunk_diagnostics=True)
+    service.speak("Проверка передачи.")
+    rows = json.loads(next(line.removeprefix("chunk_metrics ") for line in log if line.startswith("chunk_metrics ")))
+    assert rows[0]["chunk"] == 1
+    assert rows[0]["raw_ms"] == 500
+    assert rows[0]["outlier"] == 1
+    assert all(isinstance(value, (int, float)) for row in rows for value in row.values())
+    assert all("Проверка" not in line for line in log)
 
 
 @pytest.mark.parametrize("name", ["", None, "alloy"])

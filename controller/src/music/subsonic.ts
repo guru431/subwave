@@ -710,20 +710,33 @@ export async function getStructuredLyrics(
 // owns the judgement; this only feeds it.
 export async function* iterateAllSongs({ requireComplete = false } = {}) {
   let offset = 0;
+  const seenAlbums = requireComplete ? new Set<string>() : null;
   const BATCH = 500;
   while (true) {
     const albums = await getAlbumList(offset, BATCH, { requireComplete });
     if (albums.length === 0) break;
     for (const album of albums) {
       try {
-        const r = await call('getAlbum', { id: album.id }, RETRY_FAST_TRANSPORT);
-        if (requireComplete && (!r.album || r.album.id !== album.id || !Array.isArray(r.album.song))) {
-          throw new Error('Malformed album response');
+        if (seenAlbums?.has(album.id)) throw new Error('Duplicate album in catalogue walk');
+        seenAlbums?.add(album.id);
+        const getAlbum = () => call('getAlbum', { id: album.id }, RETRY_FAST_TRANSPORT);
+        const complete = (detail: { id?: string; songCount?: number; song?: { id?: string }[] } | null) => {
+          if (!detail || detail.id !== album.id || !Array.isArray(detail.song)) return false;
+          const ids = detail.song.map(song => song?.id);
+          if (ids.some(id => typeof id !== 'string' || !id) || new Set(ids).size !== ids.length) return false;
+          return [album.songCount, detail.songCount].every(count => count == null || Number(count) === ids.length);
+        };
+        let r = await getAlbum();
+        if (requireComplete && !complete(r.album)) {
+          r = await getAlbum();
+          if (!complete(r.album)) throw new Error('Album song IDs or count did not match the catalogue');
         }
         const isCompilation = typeof r.album?.isCompilation === 'boolean' ? r.album.isCompilation : null;
         const ord = r.album?.originalReleaseDate?.year;
         const originalYear = Number.isFinite(ord) && ord > 0 ? ord : null;
-        const songs = rejectArchive(r.album?.song || []);
+        // A block affects selection; the pruning walk still needs each stored
+        // track's live ID, or adding a block would erase its tagging work.
+        const songs = rejectArchive(r.album?.song || [], requireComplete);
         const suspicion = albumEraSuspect({
           isCompilation,
           albumArtist: r.album?.artist ?? album.artist ?? null,

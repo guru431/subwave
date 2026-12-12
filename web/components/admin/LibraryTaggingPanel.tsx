@@ -9,6 +9,7 @@ import { Input } from '../ui/input';
 import { cn } from '../../lib/cn';
 import LibraryTaggingModal from './LibraryTaggingModal';
 import SceneVocabSection from './library/SceneVocabSection';
+import { LibraryMaintenance } from './library/LibraryMaintenance';
 
 export interface Coverage {
   tagged: number;
@@ -687,6 +688,8 @@ export default function TaggingPanel(p: TaggingPanelProps) {
           )}
         </div>
       </div>
+
+      <LibraryMaintenance busy={p.busy} onReconcile={p.onReconcile} />
 
       {/* Disclosure state is not persisted — a fresh load starts collapsed. */}
       <div className="border-b border-ink px-4 py-3.5 sm:px-6">

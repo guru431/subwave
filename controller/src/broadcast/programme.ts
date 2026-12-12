@@ -37,7 +37,7 @@ export { showSpan, overrideSpan, planFeature, beatWindow };
 // The episode's position/length at `now`. A live SHOW takeover (#930) IS the
 // episode — the pinned show usually isn't in the grid at these hours, so
 // showSpan can't see it. Otherwise the grid run.
-function episodeSpan(now: Date): { index: number; total: number } {
+export function episodeSpan(now: Date): { index: number; total: number } {
   const ov = settings.getScheduleOverride(now.getTime());
   if (ov && takeoverShowId(ov)) return overrideSpan(ov, now.getTime());
   const { dow, hour } = zonedParts(now);

@@ -35,6 +35,7 @@ export interface RoomFeed {
   unread: number;
   sending: boolean;
   roomUnavailable: { lastSuccessAt: number | null } | null;
+  lastSuccessAt: number | null;
   /** `null` — отправлено; строка — причина отказа для показа человеку. */
   send: (text: string, name: string) => Promise<string | null>;
   /** Перечитать `keepAliveWhenHidden` сейчас, а не на следующей смене видимости:
@@ -47,6 +48,7 @@ export function useRoomFeed({ open, keepAliveWhenHidden, onArrive }: UseRoomFeed
   const [unread, setUnread] = useState(0);
   const [sending, setSending] = useState(false);
   const [roomUnavailable, setRoomUnavailable] = useState<RoomFeed['roomUnavailable']>(null);
+  const [lastSuccessAt, setLastSuccessAt] = useState<number | null>(null);
   const healthRef = useRef<RoomPollHealth>({ failures: 0, lastSuccessAt: null });
   // Докуда СКАЧАНО из комнаты. Не путать с lastSeenRef: докуда ПРОЧИТАНО
   // человеком. Скачать можно при закрытом ящике, прочитать — нет.
@@ -99,6 +101,7 @@ export function useRoomFeed({ open, keepAliveWhenHidden, onArrive }: UseRoomFeed
         setRoomUnavailable(null);
       }
       if (!body) return;
+      setLastSuccessAt(next.lastSuccessAt);
 
       const wasFirst = firstLoadRef.current;
       firstLoadRef.current = false;
@@ -169,5 +172,5 @@ export function useRoomFeed({ open, keepAliveWhenHidden, onArrive }: UseRoomFeed
     }
   }, [markRead, poll]);
 
-  return { messages, unread, sending, send, resyncPoll, roomUnavailable };
+  return { messages, unread, sending, send, resyncPoll, roomUnavailable, lastSuccessAt };
 }

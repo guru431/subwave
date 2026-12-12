@@ -115,6 +115,7 @@ class Store:
         self.retention_days = retention_days
         self.lock = threading.Lock()
         self._read_pruned_at: datetime | None = None
+        self._expired_request_push = 0
 
     def _migrate(self, now: datetime) -> None:
         """Довести базу прежней схемы. `CREATE TABLE IF NOT EXISTS` заводит
@@ -409,7 +410,7 @@ class Store:
                       per_listener: int, now: datetime | None = None) -> bool:
         moment = now or datetime.now(timezone.utc)
         with self.lock, self.db:
-            self.db.execute("DELETE FROM request_push WHERE created_at < ?", (_iso(moment - timedelta(days=7)),))
+            self._prune_request_push(moment)
             if self.db.execute("SELECT 1 FROM request_push WHERE request_id=? AND endpoint=?",
                                (request_id, sub["endpoint"])).fetchone():
                 return True
@@ -441,8 +442,26 @@ class Store:
     def pending_request_push(self, now: datetime | None = None) -> list[dict]:
         moment = now or datetime.now(timezone.utc)
         with self.lock, self.db:
-            self.db.execute("DELETE FROM request_push WHERE created_at < ?", (_iso(moment - timedelta(days=7)),))
+            self._prune_request_push(moment)
             return [dict(r) for r in self.db.execute("SELECT * FROM request_push")]
+
+    def _prune_request_push(self, moment: datetime) -> None:
+        self._expired_request_push += self.db.execute(
+            "DELETE FROM request_push WHERE created_at < ?", (_iso(moment - timedelta(days=7)),)
+        ).rowcount
+
+    def request_push_summary(self, now: datetime | None = None) -> dict:
+        moment = now or datetime.now(timezone.utc)
+        with self.lock:
+            count, oldest = self.db.execute(
+                "SELECT count(*), min(created_at) FROM request_push WHERE created_at >= ?",
+                (_iso(moment - timedelta(days=7)),),
+            ).fetchone()
+            return {
+                "pending": count,
+                "oldestSeconds": max(0, int((moment - datetime.fromisoformat(oldest)).total_seconds())) if oldest else None,
+                "ttlExpired": self._expired_request_push,
+            }
 
     def request_push_current(self, row: dict) -> bool:
         with self.lock:
@@ -450,11 +469,11 @@ class Store:
                 "SELECT 1 FROM request_push WHERE request_id=? AND endpoint=? AND created_at=?",
                 (row["request_id"], row["endpoint"], row["created_at"])).fetchone() is not None
 
-    def finish_request_push(self, row: dict) -> None:
+    def finish_request_push(self, row: dict) -> bool:
         with self.lock, self.db:
-            self.db.execute(
+            return self.db.execute(
                 "DELETE FROM request_push WHERE request_id=? AND endpoint=? AND created_at=?",
-                (row["request_id"], row["endpoint"], row["created_at"]))
+                (row["request_id"], row["endpoint"], row["created_at"])).rowcount > 0
 
     def all_dislikes(self) -> list[dict]:
         with self.lock:

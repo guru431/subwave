@@ -254,6 +254,8 @@ router.get('/now-playing', async (req, res) => {
         mount: '/stream.mp3',
         format: 'mp3',
         bitrate: stream.bitrate,
+        opusBitrate: stationSettings.stream?.opusEnabled ? stationSettings.stream.opusBitrate : null,
+        aacBitrate: stationSettings.stream?.aacEnabled ? stationSettings.stream.aacBitrate : null,
         sampleRate: stream.sampleRate,
         channels: stream.channels,
         // Seconds a listener sits behind the live edge; every timestamp here is

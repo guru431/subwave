@@ -109,6 +109,7 @@ class Config:
     download_slots: int = 4
     # None — push не настроен: ручки /push/* отвечают 404, рассылки нет
     notifier: object | None = None
+    receipt_watch: receipt_push.RequestWatch | None = None
     # Потолок подписок: адрес ручки открыт наружу, и без предела таблицу
     # можно было бы раздувать сколько угодно
     push_max: int = 500
@@ -432,6 +433,12 @@ def build_handler(store: Store, config: Config):
                         return
                     self._send(200, dislikes.suggestions(store.all_dislikes(),
                                                          store.decisions()))
+            elif path == "/admin/request-push":
+                if not self._admin_refused():
+                    if config.receipt_watch is None:
+                        self._send(200, {"enabled": False})
+                    else:
+                        self._send(200, {"enabled": True, **config.receipt_watch.summary()})
             else:
                 self._send(404, {"error": "not found"})
 
@@ -764,6 +771,7 @@ def main() -> None:
     if config.controller_url:
         receipt_watch = receipt_push.RequestWatch(store, config.notifier,
             lambda request_id: receipt_push.fetch_receipt(config.controller_url, request_id))
+        config.receipt_watch = receipt_watch
         threading.Thread(target=receipt_watch.run, daemon=True).start()
         watch = notify.DjWatch(lambda: notify.fetch_session(config.controller_url),
                                config.notifier, store)

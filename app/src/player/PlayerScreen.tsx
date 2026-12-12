@@ -146,6 +146,7 @@ const RequestPage = memo(function RequestPage({
   onClose,
   topInset,
   bottomInset,
+  visible,
 }: {
   api: StationApi;
   nowPlaying: NowPlayingTrack | null;
@@ -153,6 +154,7 @@ const RequestPage = memo(function RequestPage({
   onClose: () => void;
   topInset: number;
   bottomInset: number;
+  visible: boolean;
 }) {
   return (
     <PagePanel
@@ -161,7 +163,7 @@ const RequestPage = memo(function RequestPage({
       topInset={topInset}
       bottomInset={bottomInset}
     >
-      <RequestDrawer api={api} nowPlaying={nowPlaying} context={context} onClose={onClose} />
+      <RequestDrawer key={api.base} api={api} nowPlaying={nowPlaying} context={context} onClose={onClose} visible={visible} />
     </PagePanel>
   );
 });
@@ -184,6 +186,8 @@ export default function PlayerScreen() {
     listeners,
     streamOnline,
     streamInfo,
+    lastMetadataAt,
+    refreshMetadata,
     llmTokens,
     state,
     session,
@@ -347,8 +351,7 @@ export default function PlayerScreen() {
     [themes, activeId],
   );
   // Hide the SIGNAL row when only the MP3 floor is pickable here.
-  const streamFormatLabel =
-    streamFormat.options.length > 1 ? formatLabel(streamFormat.format) : null;
+  const streamFormatLabel = formatLabel(player.playingFormat ?? streamFormat.preference);
 
   // Footprints of the two frosted overlays. The pager fills the full height
   // behind both; each page pads its scroll by these so content flows under the
@@ -442,6 +445,7 @@ export default function PlayerScreen() {
                 {api ? (
                   <RequestPage
                     api={api}
+                    visible={PAGES[active]?.id === 'request'}
                     nowPlaying={nowPlaying}
                     context={context}
                     onClose={goHome}
@@ -552,7 +556,14 @@ export default function PlayerScreen() {
         {activeSheet === 'format' ? (
           <FormatDrawer
             options={streamFormat.options}
-            selected={streamFormat.format}
+            selected={streamFormat.preference}
+            actual={player.playingFormat}
+            streamInfo={streamInfo}
+            casting={cast.connected}
+            output={player.output}
+            reconnects={player.reconnects}
+            lastMetadataAt={lastMetadataAt}
+            onRefresh={refreshMetadata}
             onSelect={streamFormat.setFormat}
           />
         ) : null}

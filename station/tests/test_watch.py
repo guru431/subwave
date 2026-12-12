@@ -177,6 +177,18 @@ def test_check_reads_idle_from_state_and_still_reports_emergency_loop(station):
     assert got["stream"] is None and "аварийной петле" in got["air"]
 
 
+@pytest.mark.parametrize(("path", "check", "body", "reason"), [
+    ("/room/health", "room", b"<html>proxy</html>", "ожидался объект JSON"),
+    ("/api/health", "api", b"<html>proxy</html>", "ожидался объект JSON"),
+    ("/room/health", "room", {"ok": 1}, "ожидалось ok=true"),
+    ("/api/health", "api", {"status": "starting"}, 'ожидалось status="on-air"'),
+])
+def test_health_checks_require_service_json(station, path, check, body, reason):
+    cfg, routes = station
+    routes[path] = (200, body)
+    assert reason in watch.check(cfg, T0)[check]
+
+
 def test_bridge_answering_200_without_ok_is_not_healthy(station):
     # здоровье — по полю ok, а не по коду: сам Chatterbox отвечает 200 и пока
     # грузит веса, и адрес мимо мостика иначе выглядел бы здоровым

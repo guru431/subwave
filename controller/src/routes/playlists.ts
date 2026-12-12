@@ -11,7 +11,7 @@ import { generatePlaylist, type GenerateInput } from '../music/playlist-gen.js';
 import * as genJobs from '../music/playlist-jobs.js';
 import * as recipes from '../music/playlist-recipes.js';
 import type { StoredRecipe } from '../music/playlist-recipes.js';
-import { syncRecipe } from '../music/playlist-sync.js';
+import { planRecipeSync, syncRecipe } from '../music/playlist-sync.js';
 // Shared schemas, mirrored to the web builder. The middleware replaces req.body
 // with the parsed object, so handlers read already-coerced values.
 import {
@@ -93,6 +93,22 @@ router.post('/playlists', requireAdmin, validateBody(playlistSaveSchema), async 
     res.json({ playlist: playlist || null, added: songIds.length });
   } catch (err: any) {
     queue.log('error', `playlist ${playlistId ? 'overwrite' : 'create'} failed: ${err.message}`);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+router.get('/playlists/:id/sync', requireAdmin, async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const entry = recipes.get(req.params.id);
+  if (!entry) return res.status(404).json({ error: 'this playlist is not sync-enabled' });
+  try {
+    const plan = await planRecipeSync(entry);
+    if (!plan) return res.status(404).json({ error: 'playlist unavailable in Navidrome' });
+    const additions = plan.additions.map(({ id, title, artist, sources, genre, moods }) => ({
+      id, title, artist, sources, genre, moods,
+    }));
+    res.json({ ...plan, additions });
+  } catch (err: any) {
     res.status(500).json({ error: err.message });
   }
 });

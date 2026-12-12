@@ -121,6 +121,8 @@ export interface StreamInfo {
   mount?: string;
   format?: string;
   bitrate?: number | null;
+  opusBitrate?: number | null;
+  aacBitrate?: number | null;
   sampleRate?: number | null;
   channels?: number | null;
   opusEnabled?: boolean;
@@ -182,6 +184,10 @@ export interface RequestResult {
   ack?: string;
   track?: RequestTrack;
   queuePosition?: number;
+  estimatedWaitSec?: number | null;
+  waitReason?: string | null;
+  canCancel?: boolean;
+  cancelledByListener?: boolean;
   requestId?: string;
   requestText?: string;
   message?: string;

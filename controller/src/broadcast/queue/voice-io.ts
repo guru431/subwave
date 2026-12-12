@@ -295,7 +295,7 @@ export function jingleAiredAtMs(filename: string): number {
   try {
     const m = JSON.parse(readFileSync(config.liquidsoap.jinglePlayingFile, 'utf8'));
     if (typeof m?.filename !== 'string') return 0;
-    if (m.filename.split('/').pop() !== filename) return 0;
+    if (m.filename.split(/[\\/]/).pop() !== filename) return 0;
     const startedMs = Number(m?.startedAt) * 1000;
     return Number.isFinite(startedMs) && startedMs > 0 ? startedMs : 0;
   } catch {

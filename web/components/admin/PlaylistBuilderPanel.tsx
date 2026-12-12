@@ -29,9 +29,10 @@ import { Controller, useWatch } from 'react-hook-form';
 import type { z } from 'zod';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAdminAuth } from '../../lib/adminAuth';
-import { AdminResponseError, adminJson, useAdminMutation } from '../../lib/admin-query';
+import { AdminResponseError, adminJson, useAdminMutation, useAdminQuery } from '../../lib/admin-query';
 import { useDynamicStyle } from '../../hooks/useDynamicStyle';
 import { Button } from '../ui/button';
+import { Modal } from '../ui/modal';
 import { Switch } from '../ui/switch';
 import { V3Alert } from '../ui/alert';
 import { ScrollArea } from '../ui/scroll-area';
@@ -202,6 +203,21 @@ export default function PlaylistBuilderPanel() {
   const [existingId, setExistingId] = useState<string | undefined>();
   const [keepInSync, setKeepInSync] = useState(false);
   const [syncInfo, setSyncInfo] = useState<{ lastSyncedAt: string | null } | null>(null);
+  const [previewId, setPreviewId] = useState<string>();
+  const previewOpen = Boolean(previewId && existingId === previewId);
+  const preview = useAdminQuery<{
+    sinceIso: string;
+    overCap: number;
+    reasons: string[];
+    additions: { id: string; artist?: string; title?: string; sources?: string[]; genre?: string; moods?: string[] }[];
+  }>({
+    key: ['playlist-sync-preview', previewId],
+    adminFetch,
+    enabled: previewOpen,
+    refetchOnMount: 'always',
+    request: (fetcher, signal) =>
+      adminJson(fetcher, `/playlists/${encodeURIComponent(previewId ?? '')}/sync`, undefined, signal),
+  });
 
   const [modal, setModal] = useState<null | 'open' | 'save'>(null);
   const [playlistQuery, setPlaylistQuery] = useState('');
@@ -667,6 +683,7 @@ export default function PlaylistBuilderPanel() {
     if (!existingId || syncing) return;
     try {
       const j = await syncPlaylistMutation.mutateAsync(existingId);
+      setPreviewId(undefined);
       setSyncInfo({ lastSyncedAt: new Date().toISOString() });
       flash(j.added ? `Sync complete · added ${j.added} new track${j.added === 1 ? '' : 's'}` : 'Sync complete · nothing new');
       if (j.added) {
@@ -1192,7 +1209,10 @@ export default function PlaylistBuilderPanel() {
                         <span>synced {syncInfo?.lastSyncedAt ? relTime(syncInfo.lastSyncedAt) : '· not yet'}</span>
                         <button
                           type="button"
-                          onClick={syncNow}
+                          onClick={() => {
+                            setPreviewId(existingId);
+                            void queryClient.invalidateQueries({ queryKey: ['playlist-sync-preview', existingId] });
+                          }}
                           disabled={syncing}
                           title="check the library for new matches now"
                           className="flex items-center gap-1 border border-separator-strong px-1.5 py-px text-[10px] font-bold uppercase transition hover:border-ink hover:text-ink disabled:opacity-40"
@@ -1204,6 +1224,34 @@ export default function PlaylistBuilderPanel() {
                     )}
                   </div>
                 </div>
+
+                <Modal
+                  open={previewOpen}
+                  onOpenChange={open => { if (!open) setPreviewId(undefined); }}
+                  title="Preview playlist sync"
+                  footer={<Button disabled={syncing || preview.isFetching || !preview.data || !!preview.error} onClick={syncNow}>Sync now</Button>}
+                >
+                  {preview.isFetching && <p>Checking library…</p>}
+                  {preview.error && <p role="alert">{playlistWriteError(preview.error, 'preview failed')}</p>}
+                  {preview.data && !preview.isFetching && !preview.error && (
+                    <>
+                      <p>{preview.data.additions.length} to add · {preview.data.overCap} over the limit</p>
+                      <p>Tracks added after {new Date(preview.data.sinceIso).toLocaleString()}</p>
+                      <p className="text-muted">Sync checks the latest library before adding tracks.</p>
+                      {preview.data.reasons.map(reason => <p key={reason}>{reason}</p>)}
+                      <ul className="max-h-64 overflow-auto">
+                        {preview.data.additions.map(track => (
+                          <li key={track.id} className="border-b border-separator-soft py-2">
+                            {[track.artist, track.title].filter(Boolean).join(' — ') || track.id}
+                            <span className="ml-2 text-muted">
+                              {[track.genre, ...(track.moods ?? []), ...(track.sources ?? [])].filter(Boolean).join(' · ')}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    </>
+                  )}
+                </Modal>
 
                 {caveatsOpen && (reasons.length > 0 || usedFallback) && (
                   <div className="flex-none border-b border-separator-soft bg-ink-soft px-4 py-2 font-mono text-[11px] leading-[1.6] text-muted sm:px-6">

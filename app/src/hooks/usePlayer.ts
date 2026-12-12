@@ -14,7 +14,7 @@ import {
 } from '../../modules/airplay-route-picker';
 import { getLastLiveMeta, loadAndPlay, setupPlayer, teardown } from '@/audio/player';
 import type { StationApi } from '@/lib/api';
-import type { StreamFormat } from '@/lib/streamFormat';
+import { isStreamFormat, type StreamFormat } from '@/lib/streamFormat';
 import { loadVolumePref, saveVolumePref } from '@/lib/volume';
 
 // Dev-build only; no-op in Release.
@@ -33,6 +33,9 @@ export interface Player {
   stop: () => void;
   toggleMute: () => void;
   muted: boolean;
+  playingFormat: StreamFormat | null;
+  output: string;
+  reconnects: number;
 }
 
 const WATCHDOG_MS = 6000;
@@ -60,6 +63,9 @@ export function usePlayer(
 ): Player {
   const [tunedIn, setTunedIn] = useState(false);
   const [status, setStatus] = useState<PlayerStatus>('idle');
+  const [playingFormat, setPlayingFormat] = useState<StreamFormat | null>(null);
+  const [output, setOutput] = useState('Device audio');
+  const [reconnects, setReconnects] = useState(0);
   const [volume, setVolumeState] = useState(initialVolume);
   const preMuteVolume = useRef(initialVolume || 1);
 
@@ -125,10 +131,11 @@ export function usePlayer(
   // reconnect() needs armWatchdog, which needs reconnect — bridge with a ref.
   const armWatchdogRef = useRef<(delay: number) => void>(() => {});
 
-  const reconnect = useCallback(async () => {
+  const reconnect = useCallback(async (count = true) => {
     clearWatchdog();
     const a = apiRef.current;
     if (!tunedInRef.current || !a) return;
+    if (count) setReconnects(value => value + 1);
     plog(`reconnect → loadAndPlay (${formatRef.current})`);
     setStatus('connecting');
     try {
@@ -186,6 +193,8 @@ export function usePlayer(
       const prevState = lastPlaybackStateRef.current;
       lastPlaybackStateRef.current = state;
       if (state === State.Playing) {
+        const format = getLastLiveMeta()?.url.match(/\/stream\.([a-z0-9]+)(?:\?|$)/)?.[1];
+        setPlayingFormat(isStreamFormat(format) ? format : null);
         clearWatchdog();
         retryCount.current = 0;
         setStatus('playing');
@@ -231,6 +240,7 @@ export function usePlayer(
   // routeConfigurationChange are the AirPlay/HomePod handoffs.
   useEffect(() => {
     const sub = addAudioRouteChangeListener((e) => {
+      setOutput(e.outputs || 'Device audio');
       plog(`route change reason=${e.reason} outputs=${e.outputs}`);
       if (e.reason !== ROUTE_REASON_OLD_DEVICE_UNAVAILABLE || !tunedInRef.current) return;
       // Same synchronous ref flip as the RemotePause handler above.
@@ -278,6 +288,7 @@ export function usePlayer(
     const nextBase = api?.base ?? null;
     if (prevBaseRef.current === nextBase) return;
     prevBaseRef.current = nextBase;
+    setReconnects(0);
     if (tunedInRef.current) stop();
   }, [api, stop]);
 
@@ -289,7 +300,7 @@ export function usePlayer(
     prevFormatRef.current = streamFormat;
     if (!tunedInRef.current) return;
     retryCount.current = 0;
-    reconnect();
+    reconnect(false);
   }, [streamFormat, reconnect]);
 
   const tune = useCallback(() => {
@@ -300,6 +311,7 @@ export function usePlayer(
     const a = apiRef.current;
     if (!a) return;
     retryCount.current = 0;
+    setReconnects(0);
     bufferFlapsRef.current = [];
     setTunedIn(true);
     setStatus('connecting');
@@ -333,5 +345,8 @@ export function usePlayer(
     stop,
     toggleMute,
     muted: volume === 0,
+    playingFormat: status === 'playing' ? playingFormat : null,
+    output,
+    reconnects,
   };
 }

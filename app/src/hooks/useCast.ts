@@ -206,9 +206,12 @@ export function useCast(
             stop: castStop,
             toggleMute: castToggleMute,
             muted: castVolume === 0,
+            playingFormat: castStatus === 'playing' ? 'mp3' : null,
+            output: device?.friendlyName ? `Cast · ${device.friendlyName}` : 'Cast',
+            reconnects: 0,
           }
         : local,
-    [connected, castTunedIn, castStatus, castVolume, castSetVolume, castTune, castStop, castToggleMute, local],
+    [connected, castTunedIn, castStatus, castVolume, castSetVolume, castTune, castStop, castToggleMute, device?.friendlyName, local],
   );
 
   return {

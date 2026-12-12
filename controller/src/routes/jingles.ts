@@ -14,7 +14,9 @@ export const router = express.Router();
 
 router.get('/jingles', requireAdmin, async (req, res) => {
   try {
-    res.json({ jingles: await jingles.list() });
+    const entries = await jingles.list();
+    queue.retirePendingJingles();
+    res.json({ jingles: entries.map(entry => ({ ...entry, dispatch: queue.jingleDispatchStatus(entry.filename) })) });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

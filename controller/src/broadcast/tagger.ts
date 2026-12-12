@@ -207,6 +207,12 @@ export function startAnalyzer(opts: { limit?: number; audio?: boolean; vocal?: b
 // Walk Navidrome and prune library rows it no longer contains. No embeddings, no
 // LLM. The walk stamps era verdicts (#1418) and chains the incremental MusicBrainz
 // original-year backfill. Same single-flight slot; caller rejects when running.
+export function startEmbeddingRefresh() {
+  spawnChild('tag', ['src/music/tag-library.ts', '--refresh-embeddings-only'], 'selective embedding refresh', {
+    skipCatalogueFollowups: true,
+  });
+}
+
 export function startReconcile(opts: { automaticIdRotation?: RotatedIdEvidence } = {}) {
   spawnChild(
     'reconcile',
@@ -220,7 +226,7 @@ function spawnChild(
   mode: TaggerMode,
   args: string[],
   detail: string,
-  opts: { automaticIdRotation?: RotatedIdEvidence } = {},
+  opts: { automaticIdRotation?: RotatedIdEvidence; skipCatalogueFollowups?: boolean } = {},
 ) {
   const label = mode === 'tag' ? 'tagger' : mode === 'analyze' ? 'analyzer' : 'reconcile';
   // detached:true makes the child a process-GROUP leader so stopTagger can signal the
@@ -363,6 +369,7 @@ function spawnChild(
       startedAt,
       finishedAt: new Date().toISOString(),
     };
+    if (opts.skipCatalogueFollowups) return;
     // The run just walked the catalogue, and nothing else recounts unattended
     // (#1570), so this is the one moment the total can refresh unasked.
     coverage.refresh().catch(() => {});

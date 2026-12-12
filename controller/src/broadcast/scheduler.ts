@@ -36,14 +36,15 @@ import { warmHeavy } from '../audio/ttsHeavyClient.js';
 import { shouldFire } from './dj-gate.js';
 import { speakClockAllowed, stationIdDaypartStamp } from './clock-policy.js';
 import { talkOnlyBetweenTracks, withTalkAir } from './talk-air.js';
-import { talkTickPlan, type TalkKind, type TalkPlan } from './talk-scheduler.js';
+import { talkTickPlan, type PendingTalk, type TalkKind, type TalkPlan } from './talk-scheduler.js';
 import { djCallsAllowed } from './listeners.js';
 import { autoVoiceAllowed } from './voice-policy.js';
 import { optionalSegmentsAllowed } from './dj-budget.js';
 import { agenticTick, skillCatalog, runCapability } from '../skills/_agent.js';
 import { loadedCapabilities } from '../skills/loader.js';
 import { skillEligible } from '../skills/eligibility.js';
-import { getStationTimezone, onStationTimezoneChange } from '../time.js';
+import { getStationTimezone, onStationTimezoneChange, zonedParts } from '../time.js';
+import { pendingVoiceStale } from './queue/kinds.js';
 import { withTrace, pruneOldEvents } from '../observability/events.js';
 import * as archives from './archives.js';
 import * as stemCacheStore from '../music/stem-cache.js';
@@ -1100,6 +1101,141 @@ export function skillCronEligibility(cap: any, enabled: Record<string, boolean |
     requiresCohosts: !!cap.cohosts,
     hasCohosts: !!host && guests.length > 0,
   });
+}
+
+// Convert a selected clock hour to an instant. Try both offsets around a DST
+// change; a repeated hour rehearses its first occurrence.
+export function rehearsalStart(hour: string, timezone: string): number | null {
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:00$/.test(hour)) return null;
+  const wall = Date.parse(`${hour}:00Z`);
+  if (!Number.isFinite(wall) || new Date(wall).toISOString().slice(0, 16) !== hour) return null;
+  const localClock = (ms: number) => {
+    const p = zonedParts(new Date(ms), timezone);
+    return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute);
+  };
+  const candidates = new Set([wall - 86_400_000, wall, wall + 86_400_000]
+    .map(sample => wall - (localClock(sample) - sample)));
+  return [...candidates].filter(at => localClock(at) === wall).sort((a, b) => a - b)[0] ?? null;
+}
+
+export function rehearseTalkHour(start: number, trackMinutes: number[]) {
+  const s = settings.get();
+  const timezone = getStationTimezone();
+  const betweenTracksOnly = talkOnlyBetweenTracks();
+  const voice = autoVoiceAllowed();
+  const audience = djCallsAllowed();
+  const tokens = optionalSegmentsAllowed();
+  const canSpeak = voice && audience && tokens;
+  const skills = loadedCapabilities().flatMap(cap => {
+    const expr = cap.cronExpression;
+    if (typeof expr !== 'string' || !cron.validate(expr)) return [];
+    return [{ cap, task: cron.createTask(expr, () => {}, { timezone }), seconds: cron.parse(expr).second }];
+  });
+  const boundaries = new Set(trackMinutes);
+  const fired: Partial<Record<TalkKind, string | null>> = {};
+  const logged: Partial<Record<TalkKind, string | null>> = {};
+  let pending: PendingTalk | null = null;
+  let lastTalkBreakAt = 0;
+  let introAt = -Infinity;
+  let preceding = settings.getOnAirRoster(new Date(start - 60_000));
+  let jingleTracks = 0;
+  type RehearsalEvent = { kind: string; outcome: string; reason?: string };
+  const minutes: { at: number; minute: number; show: string | null; trackBoundary: boolean; events: RehearsalEvent[] }[] = [];
+  try {
+    for (let minute = 0; minute < 60; minute++) {
+      const at = start + minute * 60_000;
+      const now = new Date(at);
+      const roster = settings.getOnAirRoster(now);
+      const show = roster.show;
+      const programmeOnAir = show?.programme === true;
+      const events: RehearsalEvent[] = [];
+      if (pending && pendingVoiceStale(pending.queuedAt, at)) {
+        events.push({ kind: pending.kind, outcome: 'Expired', reason: 'No track boundary in time' });
+        pending = null;
+      }
+      if (boundaries.has(minute)) {
+        jingleTracks++;
+        if (pending) {
+          events.push({ kind: pending.kind, outcome: 'Airs at track boundary' });
+          lastTalkBreakAt = at;
+          pending = null;
+        }
+      }
+      if (show?.id !== preceding.show?.id) {
+        if (roster.host?.id && preceding.host?.id && roster.host.id !== preceding.host.id && canSpeak) {
+          events.push({ kind: 'Host handover', outcome: 'Track-boundary opportunity', reason: `${preceding.host.name} → ${roster.host.name}` });
+        }
+        if (programmeOnAir && canSpeak) {
+          introAt = at;
+          lastTalkBreakAt = at;
+          events.push({ kind: 'Programme intro', outcome: 'Programme opening' });
+        }
+      }
+      preceding = roster;
+      const beat = programme.dueBeat(now);
+      const plan = talkTickPlan({
+        now, pendingTalk: pending, lastTalkBreakAt, fired, logged, betweenTracksOnly,
+        externalSlot: kind => kind === 'programme' ? beat : null,
+        eligible: kind => {
+          if (kind === 'jingle') return rotateJingleDue({
+            owner: jingleRotateOwner(s), ratio: Number(s.jingleRatio) || 0, tracksSinceJingle: jingleTracks,
+          });
+          if (!canSpeak) return false;
+          if (kind === 'hourly') return at - introAt >= 45 * 60_000 && shouldFire('hourly', now);
+          if (kind === 'station-id') return shouldFire('stationId', now);
+          if (kind === 'banter') return !!show?.banter && roster.guests.length > 0 && shouldFire('banter', now);
+          if (kind === 'segment') return !programmeOnAir;
+          if (!programmeOnAir) return false;
+          if (beat !== 'outro') return true;
+          const span = programme.episodeSpan(now);
+          const incoming = settings.getEffectivePersona(new Date(at + (60 - zonedParts(now).minute) * 60_000));
+          return span.index === span.total - 1 && (!incoming?.id || !roster.host?.id || incoming.id === roster.host.id);
+        },
+      });
+      for (const row of plan) {
+        const label = row.kind === 'programme' ? `Programme ${row.slot}` : row.kind;
+        if (row.act === 'wait') {
+          const reason = row.reason.held === 'pending' ? `Waiting for ${row.reason.pendingKind}`
+            : row.reason.held === 'yield' ? `Yields to ${row.reason.to}` : 'Required quiet gap';
+          events.push({ kind: label, outcome: row.log?.includes(' missed ') ? 'Missed' : 'Deferred', reason });
+          if (row.markLogged) logged[row.kind] = row.markLogged;
+          continue;
+        }
+        fired[row.kind] = row.slotKey;
+        if (row.kind === 'segment') {
+          events.push({ kind: label, outcome: 'Director opportunity', reason: 'The director decides whether to speak' });
+        } else if (row.kind === 'jingle') {
+          jingleTracks = 0;
+          events.push({ kind: label, outcome: 'Waiting for a safe track boundary' });
+        } else if (row.air === 'next-track') {
+          if (pending) events.push({ kind: pending.kind, outcome: 'Replaced', reason: `Deferred ${label} took its place` });
+          pending = { kind: label, queuedAt: at };
+          events.push({ kind: label, outcome: 'Queued for next track' });
+        } else {
+          lastTalkBreakAt = at;
+          events.push({ kind: label, outcome: 'Airs in this minute' });
+        }
+      }
+      for (const { cap, task, seconds } of skills) {
+        const due = seconds.filter(second => task.match(new Date(at + second * 1000)));
+        if (!due.length) continue;
+        const gate = skillCronStandDownReason({ voiceAllowed: voice, programmeOnAir, djCallsAllowed: audience, optionalSegmentsAllowed: tokens });
+        const eligibility = skillCronEligibility(cap, s.skills?.enabled || {}, roster.host, roster.guests);
+        const reason = gate ?? (eligibility.allowed ? null : eligibility.reason);
+        const collision = events.some(event => event.outcome.startsWith('Airs') || event.outcome.startsWith('Queued')
+          || event.outcome === 'Scheduled skill');
+        events.push({
+          kind: `${cap.kind} :${due.map(second => String(second).padStart(2, '0')).join(', :')}`,
+          outcome: reason ? 'Stands down' : 'Scheduled skill',
+          reason: reason ?? (collision ? 'Possible overlap with a scheduled break' : undefined),
+        });
+      }
+      minutes.push({ at, minute, show: show?.name ?? null, trackBoundary: boundaries.has(minute), events });
+    }
+  } finally {
+    for (const { task } of skills) void task.destroy();
+  }
+  return { minutes, timezone, gates: { voice, audience, tokens }, pending: pending?.kind ?? null };
 }
 
 export function syncSkillCrons() {

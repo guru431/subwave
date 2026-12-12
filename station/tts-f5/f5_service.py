@@ -5,6 +5,8 @@
 (−20 dBFS, PEAK_CEILING 32000), а срезанный здесь пик он бы уже не вернул.
 """
 import functools
+import json
+import math
 import re
 import time
 from dataclasses import dataclass, field
@@ -52,7 +54,7 @@ class Result:
 
 class Service:
     def __init__(self, engine, voices, default_voice, accentizer, worker,
-                 queue_wait=60.0, log=print, clock=time.monotonic):
+                 queue_wait=60.0, log=print, clock=time.monotonic, chunk_diagnostics=False):
         if default_voice not in voices:
             raise ValueError(f"голоса по умолчанию {default_voice!r} нет среди {sorted(voices)}")
         self.engine = engine
@@ -63,6 +65,7 @@ class Service:
         self.queue_wait = queue_wait
         self.log = log
         self.clock = clock
+        self.chunk_diagnostics = chunk_diagnostics
         self.started = clock()
 
     def speak(self, text, voice_name=None) -> Result:
@@ -135,9 +138,27 @@ class Service:
         # края каждого куска — по порогу −45 dB с запасом 30 мс: пауза между кусками
         # должна быть той, что задана знаком, а не суммой случайных хвостов F5
         cut = [f5_audio.trim_edges(w, f5_audio.SR, -45.0, keep_ms=30) for w in waves]
+        if self.chunk_diagnostics:
+            self._report_chunks(waves, cut, [ms for _, ms in pieces])
         wave = f5_audio.join_with_pauses(cut, [ms for _, ms in pieces], lead_ms=lead_ms)
         wave = f5_audio.trim_tail(wave, f5_audio.SR)
         return wave, len(pieces), (started[0] - t0) if started else 0.0
+
+    def _report_chunks(self, waves, cut, pauses):
+        samples_per_ms = f5_audio.SR / 1000
+        report = []
+        for index, (raw, trimmed, pause) in enumerate(zip(waves, cut, pauses), 1):
+            peak = float(max(abs(trimmed), default=0.0))
+            valid_peak = math.isfinite(peak)
+            report.append({
+                "chunk": index,
+                "raw_ms": round(len(raw) / samples_per_ms),
+                "trimmed_ms": round(len(trimmed) / samples_per_ms),
+                "peak": round(peak, 6) if valid_peak else 0,
+                "pause_ms": pause,
+                "outlier": int(not valid_peak or peak < 0.01 or peak > 1 or len(trimmed) * 2 < len(raw)),
+            })
+        self.log("chunk_metrics " + json.dumps(report))
 
     def _journal(self, kind, voice, text, chunks, wave, wait, t0, reason):
         """Строка на запрос: у Chatterbox журнал обрывался, и суточный объём так и

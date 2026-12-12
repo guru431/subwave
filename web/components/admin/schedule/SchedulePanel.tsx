@@ -35,6 +35,7 @@ import {
 import { settingsKeys, useSettingsQuery } from '../settings/queries';
 import { scheduleKeys, useScheduleOverrideQuery } from './queries';
 import { isDefaultTakeover, takeoverShowId } from '@/lib/schemas.generated';
+import { TalkRehearsal } from './TalkRehearsal';
 
 /** The airtime-bar tick — hours a show "should" get in a week. */
 const WEEKLY_TARGET = 12;
@@ -87,7 +88,8 @@ export default function SchedulePanel() {
   const router = useRouter();
   const [shows, setShows] = useState<ScheduleShow[]>([]);
   const [personas, setPersonas] = useState<Persona[]>([]);
-  const [schedule, setSchedule] = useState<Schedule | null>(null);
+  const [draft, setDraft] = useState<{ weeks: Schedule[]; cursor: number }>({ weeks: [], cursor: 0 });
+  const schedule = draft.weeks[draft.cursor] ?? null;
   const [serverSchedule, setServerSchedule] = useState<Schedule | null>(null);
   const [tz, setTz] = useState<string | undefined>(undefined);
   const [locale, setLocale] = useState<StationLocale>(normalizeStationLocale(undefined));
@@ -142,7 +144,7 @@ export default function SchedulePanel() {
       setPersonas(j.values?.personas || []);
       setTz(j.values?.timezone || j.serverTimezone);
       setLocale(normalizeStationLocale(j.values?.locale));
-      setSchedule(week);
+      setDraft({ weeks: [week], cursor: 0 });
       setServerSchedule(cloneWeek(week));
       const { dow, hour } = zonedDayHour(new Date(), j.values?.timezone || j.serverTimezone);
       const b = blockAt(week, dow, hour);
@@ -197,6 +199,22 @@ export default function SchedulePanel() {
   const booked = schedule ? bookedHours(schedule) : 0;
   const orders = useMemo(() => (schedule ? weekOrders(schedule) : []), [schedule]);
   const dirty = schedule && serverSchedule ? diffCells(schedule, serverSchedule) : 0;
+  const rememberEdit = (next: Schedule) => {
+    if (busy) return;
+    setDraft(current => {
+      const previous = current.weeks[current.cursor];
+      if (!previous || diffCells(previous, next) === 0) return current;
+      const weeks = [...current.weeks.slice(0, current.cursor + 1), next];
+      return { weeks, cursor: weeks.length - 1 };
+    });
+  };
+  const moveHistory = (direction: -1 | 1) => {
+    if (busy) return;
+    setDraft(current => {
+      const cursor = current.cursor + direction;
+      return current.weeks[cursor] ? { ...current, cursor } : current;
+    });
+  };
 
   const liveOverride = override && override.expiresAt > now.getTime() ? override : null;
   const pinnedShowId = takeoverShowId(liveOverride);
@@ -230,9 +248,9 @@ export default function SchedulePanel() {
   /** Day header with a show armed: all 24 hours, or clear when the day already
    *  runs nothing else, so a second click undoes the first. */
   const fillDay = (day: number) => {
-    if (!schedule || !armedShow) return;
+    if (busy || !schedule || !armedShow) return;
     const next = fillDayToggle(schedule, day, armedShow.id);
-    setSchedule(next);
+    rememberEdit(next);
     const cleared = (next[day] ?? []).every(c => c == null);
     notify.ok(cleared
       ? `${dayName(day)} cleared — unsaved until you save the week.`
@@ -241,9 +259,9 @@ export default function SchedulePanel() {
 
   /** Gutter hour with a show armed: that hour every day, same toggle-off rule. */
   const fillHour = (hour: number) => {
-    if (!schedule || !armedShow) return;
+    if (busy || !schedule || !armedShow) return;
     const next = fillHourToggle(schedule, hour, armedShow.id);
-    setSchedule(next);
+    rememberEdit(next);
     const cleared = DAYS.every(d => next[d.key]?.[hour] == null);
     notify.ok(cleared
       ? `${hhmm(hour)} cleared all week — unsaved until you save the week.`
@@ -261,13 +279,13 @@ export default function SchedulePanel() {
   const applyLine = (value: string | null) => {
     if (!schedule) return;
     const days = lineDays.includes(line.day) ? lineDays : [...lineDays, line.day];
-    setSchedule(setRange(schedule, days, line.start, line.end, value));
+    rememberEdit(setRange(schedule, days, line.start, line.end, value));
   };
 
   // Toasts here are the live region, so every booking must confirm like its siblings.
   const dropShow = (b: Block, showId: string) => {
-    if (!schedule || !showById(showId)) return;
-    setSchedule(setRange(schedule, [b.day], b.start, b.start + b.span, showId));
+    if (busy || !schedule || !showById(showId)) return;
+    rememberEdit(setRange(schedule, [b.day], b.start, b.start + b.span, showId));
     setLine({ day: b.day, start: b.start, end: b.start + b.span });
     setLineDays([b.day]);
     setLineShowId(showId);
@@ -278,8 +296,8 @@ export default function SchedulePanel() {
 
   // Vacated hours fall silent; gained ones overwrite, so a run grows into its neighbour.
   const resizeRun = (b: Block, start: number, end: number) => {
-    if (!schedule || !b.showId) return;
-    setSchedule(resizeBlock(schedule, b, start, end));
+    if (busy || !schedule || !b.showId) return;
+    rememberEdit(resizeBlock(schedule, b, start, end));
     setLine({ day: b.day, start, end });
     setLineDays([b.day]);
     setLineShowId(b.showId);
@@ -289,10 +307,10 @@ export default function SchedulePanel() {
   };
 
   const dragRun = (b: Block, plan: DragPlan) => {
-    if (!schedule || !b.showId) return null;
+    if (busy || !schedule || !b.showId) return null;
     const r = applyRunDrag(schedule, b, plan);
     if (r.week === schedule) return null;
-    setSchedule(r.week);
+    rememberEdit(r.week);
     setLine({ day: b.day, start: r.start, end: r.end });
     setLineDays([b.day]);
     setLineShowId(b.showId);
@@ -306,8 +324,8 @@ export default function SchedulePanel() {
 
   // The removed line lands in the order desk preselected, so a mis-click is one undo away.
   const removeRun = (b: Block) => {
-    if (!schedule || !b.showId) return;
-    setSchedule(setRange(schedule, [b.day], b.start, b.start + b.span, null));
+    if (busy || !schedule || !b.showId) return;
+    rememberEdit(setRange(schedule, [b.day], b.start, b.start + b.span, null));
     setLine({ day: b.day, start: b.start, end: b.start + b.span });
     setLineDays([b.day]);
     setLineShowId(b.showId);
@@ -350,10 +368,10 @@ export default function SchedulePanel() {
   const busy = saveScheduleMutation.isPending;
 
   const saveWeek = async (): Promise<boolean> => {
-    if (!schedule) return false;
+    if (busy || !schedule) return false;
     try {
       const j = await saveScheduleMutation.mutateAsync(cloneWeek(schedule));
-      setSchedule(cloneWeek(j.schedule));
+      setDraft({ weeks: [cloneWeek(j.schedule)], cursor: 0 });
       setServerSchedule(cloneWeek(j.schedule));
       notify.ok(j.dropped
         ? `Week saved — ${j.dropped} slot(s) skipped (unsaved shows). The current hour applies on the next pick.`
@@ -366,7 +384,7 @@ export default function SchedulePanel() {
   };
 
   const discardEdits = () => {
-    if (serverSchedule) setSchedule(cloneWeek(serverSchedule));
+    if (!busy && serverSchedule) setDraft({ weeks: [cloneWeek(serverSchedule)], cursor: 0 });
   };
 
   // ⌘S / Ctrl+S saves. Ref-held so the listener registers once but sees the current week.
@@ -418,7 +436,7 @@ export default function SchedulePanel() {
             kind: 'Gap',
             text: `${dayName(b.day)} ${hhmm(b.start)} → ${hhmm(b.start + b.span)} is silent. ${show.name} covers that slot most other days.`,
             actionLabel: `Extend ${show.name}`,
-            onAction: () => setSchedule(cur => cur ? setRange(cur, [b.day], b.start, b.start + b.span, show.id) : cur),
+            onAction: () => rememberEdit(setRange(schedule, [b.day], b.start, b.start + b.span, show.id)),
             dismissLabel: 'Leave it quiet',
           });
         }
@@ -443,7 +461,7 @@ export default function SchedulePanel() {
     }
     return out.filter(sug => !dismissed.includes(sug.key)).slice(0, 3);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [schedule, shows, dismissed]);
+  }, [schedule, shows, dismissed, busy]);
 
   const airtime = useMemo(() => {
     if (!schedule) return { rows: [], tickPct: 0 };
@@ -522,6 +540,13 @@ export default function SchedulePanel() {
           {/* Phones get the status and Save from the sticky `SaveBar` alone —
               repeating them here costs a row of a 24-hour screen. */}
           <div className="ml-auto flex flex-none flex-wrap items-center gap-3 sm:flex-nowrap">
+            <TalkRehearsal adminFetch={adminFetch} timezone={zoneLabel} />
+            <Button size="sm" onClick={() => moveHistory(-1)} disabled={busy || draft.cursor === 0}>
+              Undo
+            </Button>
+            <Button size="sm" onClick={() => moveHistory(1)} disabled={busy || draft.cursor >= draft.weeks.length - 1}>
+              Redo
+            </Button>
             <span className="hidden flex-none items-center gap-2 sm:flex">
               {dirty > 0 && <span aria-hidden="true" className="size-1.5 bg-[var(--accent)]" />}
               <Mu className={cn('text-[9px] whitespace-nowrap', dirty > 0 && 'text-ink')}>

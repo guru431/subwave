@@ -38,6 +38,16 @@ export interface ArchiveEntry {
   hour: number;
   bytes: number;
   mtime: string;
+  pinned?: boolean;
+}
+
+interface ArchiveIndex {
+  archives: ArchiveEntry[];
+  pinnedBytes?: number;
+  clearableCount?: number;
+  clearableBytes?: number;
+  retentionDays?: number;
+  nextEligibleDate?: string | null;
 }
 
 export interface RestorableFile {
@@ -163,15 +173,15 @@ export function useSensitiveWebhooksMutation<TWebhook extends { authHeader?: str
 }
 
 export function useArchivesQuery(adminFetch: AdminFetch, enabled = true) {
-  return useAdminQuery<ArchiveEntry[]>({
+  return useAdminQuery<ArchiveIndex>({
     key: operationKeys.archives(),
     adminFetch,
     enabled,
     request: async (fetcher, signal) => {
-      const response = await adminJson<{ archives?: ArchiveEntry[] }>(
+      const response = await adminJson<ArchiveIndex>(
         fetcher, '/archives', undefined, signal,
       );
-      return Array.isArray(response.archives) ? response.archives : [];
+      return { ...response, archives: Array.isArray(response.archives) ? response.archives : [] };
     },
     toastOnError: false,
   });

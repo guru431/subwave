@@ -13,8 +13,8 @@ HTTP — сторож опрашивает их из задачи планиро
 | мостик TTS | `TTS_BRIDGE_URL/health` | не `200 {"ok": true}` дольше 15 минут подряд — ведущая молчит |
 | эфир | `WATCH_STATION_URL/api/state` | `musicStarved: true` (аварийная петля) или нет ответа |
 | поток | `WATCH_STATION_URL/api/now-playing` | `streamOnline` не true, нет трека или трек идёт дольше длины + 5 мин (без длины — 20 мин) — микшер стоит |
-| комната | `WATCH_STATION_URL/room/health` | не 200 |
-| контроллер | `WATCH_STATION_URL/api/health` | не 200 |
+| комната | `WATCH_STATION_URL/room/health` | не `200 {"ok": true}` |
+| контроллер | `WATCH_STATION_URL/api/health` | не `200 {"status": "on-air"}` |
 
 Мостик получает 15 минут: F5 на хосте GPU поднимается не мгновенно, а без Docker до
 логона там нет и мостика — короткий провал не повод будить владельца. Поток — со
@@ -277,10 +277,21 @@ def check(cfg: dict[str, str], now: float, get=fetch,
         body = {**body, "streamIdle": idle}
     out["stream"] = _stream_problem(code, body, err, now, stream_clock)
 
-    for name, path in (("room", "/room/health"), ("api", "/api/health")):
+    for name, path, key, expected in (
+        ("room", "/room/health", "ok", True),
+        ("api", "/api/health", "status", "on-air"),
+    ):
         code, body, err = get(station + path)
-        out[name] = (f"нет ответа ({err})" if err
-                     else None if code == 200 else _http_problem(code, body))
+        if err:
+            out[name] = f"нет ответа ({err})"
+        elif code != 200:
+            out[name] = _http_problem(code, body)
+        elif not isinstance(body, dict):
+            out[name] = "HTTP 200: ожидался объект JSON (проверьте ответ прокси)"
+        elif (body.get(key) is not True if expected is True else body.get(key) != expected):
+            out[name] = f"HTTP 200: ожидалось {key}={json.dumps(expected)}"
+        else:
+            out[name] = None
     return out
 
 

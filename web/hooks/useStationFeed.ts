@@ -40,6 +40,8 @@ export interface StationFeed {
    *  timestamps in this zone so they match what the DJ speaks (issue #418). */
   timezone: string | null;
   locale: StationLocale;
+  lastMetadataAt: number | null;
+  refreshMetadata: () => void;
 }
 
 const EMPTY_STATE: StationState = { upcoming: [], history: [], djLog: [] };
@@ -92,6 +94,7 @@ export function useStationFeed(
   const [opusEnabled, setOpusEnabled] = useState<boolean | null>(null);
   const [timezone, setTimezone] = useState<string | null>(null);
   const [locale, setLocale] = useState<StationLocale>('en-GB');
+  const [lastMetadataAt, setLastMetadataAt] = useState<number | null>(null);
   const lastTrackKeyRef = useRef<string | null>(null);
   const offlinePollsRef = useRef(0);
   // Listener buffer depth in ms. A ref, not state, so the polling effect never
@@ -106,8 +109,11 @@ export function useStationFeed(
   const rawSessionRef = useRef<SessionPayload>(EMPTY_SESSION);
   const voiceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pollRef = useRef<Poll | null>(null);
+  const refreshRef = useRef<() => void>(() => {});
 
   useEffect(() => {
+    let active = true;
+    let running = false;
     // Re-derive the visible feed and re-arm for the next line to become
     // audible. Runs on every poll and on its own timer, so a held line lands on
     // time rather than on the 5s poll grid.
@@ -122,26 +128,38 @@ export function useStationFeed(
     };
     const tick = async () => {
       try {
-        const [npRes, stRes, seRes] = await Promise.all([
+        const [np, st, se] = await Promise.allSettled([
           client.nowPlaying(),
           client.state(),
           client.session(),
         ]);
-        const np = npRes.nowPlaying;
+        if (!active) return;
+        const stRes = st.status === 'fulfilled' ? st.value : null;
+        if (stRes) setIfChanged(setState, stRes);
+        if (se.status === 'fulfilled' && se.value && Array.isArray(se.value.messages)) {
+          rawSessionRef.current = se.value;
+        }
+        if (np.status !== 'fulfilled') {
+          applySession();
+          return;
+        }
+        const npRes = np.value;
+        setLastMetadataAt(Date.now());
+        const track = npRes.nowPlaying;
         // Clamped to 0–60s: a bad value parks the clock in the far future or
         // winds it back past the track start.
         const bufSec = npRes.stream?.bufferSeconds;
         if (typeof bufSec === 'number' && Number.isFinite(bufSec)) {
           leadMsRef.current = Math.min(Math.max(bufSec, 0), 60) * 1000;
         }
-        const trackKey = np ? `${np.title}\u0000${np.artist}` : null;
+        const trackKey = track ? `${track.title}\u0000${track.artist}` : null;
         // Prefer the queue's start time over "first seen by this client": a tab
         // hidden at the transition would stamp Date.now() mid-track. Guarded to
         // the matching track and to plausible values; a server clock skewed into
         // the future falls back to first-seen.
-        const cur = (stRes as StationState & { current?: { title?: string; startedAt?: string } }).current;
+        const cur = (stRes as (StationState & { current?: { title?: string; startedAt?: string } }) | null)?.current;
         let serverStart = NaN;
-        if (np?.title && cur && cur.title === np.title && cur.startedAt) {
+        if (track?.title && cur && cur.title === track.title && cur.startedAt) {
           const t = Date.parse(cur.startedAt);
           if (Number.isFinite(t) && t <= Date.now()) serverStart = t;
         }
@@ -155,7 +173,7 @@ export function useStationFeed(
             promoteTimerRef.current = null;
             lastTrackKeyRef.current = trackKey;
             setTrackStartedAt(trackKey != null ? audibleAt : null);
-            setIfChanged(setNowPlaying, np);
+            setIfChanged(setNowPlaying, track);
           };
           const wait = audibleAt - Date.now();
           // Promote immediately when the audio is already out (wait <= 0), when
@@ -180,7 +198,7 @@ export function useStationFeed(
           }
           // Metadata enrichment (genres, bpm, cover) lands on later polls for a
           // track already on air, so keep taking it.
-          setIfChanged(setNowPlaying, np);
+          setIfChanged(setNowPlaying, track);
         }
         setIfChanged(setContext, npRes.context);
         if (npRes.dj) setIfChanged<DjState | null>(setDj, npRes.dj);
@@ -203,22 +221,26 @@ export function useStationFeed(
         if (typeof npRes.llmTokens === 'number') setIfChanged<number | null>(setLlmTokens, npRes.llmTokens);
         if (typeof npRes.timezone === 'string' && npRes.timezone) setTimezone(npRes.timezone);
         if (npRes.locale === 'en-US' || npRes.locale === 'en-GB') setLocale(npRes.locale);
-        setIfChanged(setState, stRes);
-        if (seRes && Array.isArray(seRes.messages)) {
-          rawSessionRef.current = seRes;
-          applySession();
-        }
+        applySession();
       } catch {}
     };
+    const refresh = () => {
+      if (running) return;
+      running = true;
+      void tick().finally(() => { running = false; });
+    };
+    refreshRef.current = refresh;
     const stopPolling = pollWhileVisible(
-      () => { void tick(); },
+      refresh,
       5000,
       () => (keepAliveWhenHidden?.current ? BACKGROUND_POLL_MS : null),
     );
     pollRef.current = stopPolling;
     return () => {
+      active = false;
       stopPolling();
       pollRef.current = null;
+      refreshRef.current = () => {};
       // A held track switch (or a held spoken line) must not land after teardown.
       if (promoteTimerRef.current) {
         clearTimeout(promoteTimerRef.current);
@@ -234,6 +256,8 @@ export function useStationFeed(
   // Fork (W07): see keepAliveWhenHidden. Stable, and deliberately not part of
   // StationFeed — PlayerCore keeps it out of the feed context.
   const resyncPoll = useCallback(() => { pollRef.current?.resync(); }, []);
+  const refreshMetadata = useCallback(() => refreshRef.current(), []);
 
-  return { nowPlaying, context, dj, activeShow, listeners, streamOnline, llmTokens, state, session, trackStartedAt, opusEnabled, timezone, locale, resyncPoll };
+  return { nowPlaying, context, dj, activeShow, listeners, streamOnline, llmTokens, state, session, trackStartedAt, opusEnabled, timezone, locale,
+    lastMetadataAt, refreshMetadata, resyncPoll };
 }

@@ -44,6 +44,8 @@ export interface StationFeed {
    *  the DJ speaks (#418). */
   timezone: string | null;
   locale: StationLocale;
+  lastMetadataAt: number | null;
+  refreshMetadata: () => void;
 }
 
 const EMPTY_STATE: StationState = { upcoming: [], history: [], djLog: [] };
@@ -70,6 +72,9 @@ export function useStationFeed(
   const [timezone, setTimezone] = useState<string | null>(null);
   const [locale, setLocale] = useState<StationLocale>(DEFAULT_STATION_LOCALE);
   const [elapsed, setElapsed] = useState(0);
+  const [lastMetadataAt, setLastMetadataAt] = useState<number | null>(null);
+  const refreshRef = useRef<() => void>(() => {});
+  const refreshMetadata = useCallback(() => refreshRef.current(), []);
   const trackStartRef = useRef<number | null>(null);
   // trackStartRef mirrored into state, so a native surface can tick its own
   // clock off one update instead of the foreground-only `elapsed`.
@@ -135,6 +140,7 @@ export function useStationFeed(
     setTimezone(null);
     setLocale(DEFAULT_STATION_LOCALE);
     setElapsed(0);
+    setLastMetadataAt(null);
   }, [api]);
 
   useEffect(() => {
@@ -142,10 +148,12 @@ export function useStationFeed(
     const background = !appActive;
     if (background && !backgroundPoll) return;
     let cancelled = false;
+    let running = false;
 
     // `current` is /state's live-edge view, absent on the background poll (which
     // fetches /now-playing only) and on a failed /state leg.
     const applyNowPlaying = (npRes: NowPlayingResponse, current?: StationState['current']) => {
+      setLastMetadataAt(Date.now());
       const np = npRes.nowPlaying;
       // Buffer depth first; everything below is measured against it. Clamped to
       // 0-60s so a bad value can't park the clock in the far future.
@@ -247,11 +255,18 @@ export function useStationFeed(
         setIfChanged('session', se.value, setSession);
       }
     };
-    tick();
-    const id = setInterval(tick, background ? 30000 : 5000);
+    const refresh = () => {
+      if (running) return;
+      running = true;
+      void tick().finally(() => { running = false; });
+    };
+    refreshRef.current = refresh;
+    refresh();
+    const id = setInterval(refresh, background ? 30000 : 5000);
     return () => {
       cancelled = true;
       clearInterval(id);
+      refreshRef.current = () => {};
       // Must not reset lastTrackKeyRef: this effect re-runs on every
       // foreground/background flip, and forgetting the on-display track would
       // make the next tick re-stamp the clock as if it were a cold start.
@@ -291,5 +306,7 @@ export function useStationFeed(
     trackStartedAt,
     timezone,
     locale,
+    lastMetadataAt,
+    refreshMetadata,
   };
 }

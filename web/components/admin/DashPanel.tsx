@@ -46,6 +46,7 @@ import { RefreshCw, X } from 'lucide-react';
 import StationHeader, { type HealthMetrics } from './StationHeader';
 import { cn } from '../../lib/cn';
 import { RequestsCard } from './dash/RequestsCard';
+import { AirTimeline } from './dash/AirTimeline';
 import { TakeoverCard } from './dash/TakeoverCard';
 import QueueHeldBadge from './dash/QueueHeldBadge';
 import { BoothTurnText, SegmentButton, SortableTh, ToggleRow, classTone } from './dash/bits';
@@ -86,7 +87,7 @@ const STICKY_TH =
   'sticky top-0 z-[1] bg-[var(--card-bg)] shadow-[inset_0_-1px_0_var(--separator-strong)]';
 
 export default function DashPanel() {
-  const { adminFetch, needsAuth, hydrated } = useAdminAuth();
+  const { adminFetch, auth, needsAuth, hydrated } = useAdminAuth();
   const queryClient = useQueryClient();
   const [busy, setBusy] = useState<string | null>(null);
 
@@ -96,6 +97,7 @@ export default function DashPanel() {
   // Drives the PromptInputSubmit glyph: ready → submitted → error flash → ready.
   const [sayStatus, setSayStatus] = useState<ChatStatus>('ready');
   const [confirmSkip, setConfirmSkip] = useState(false);
+  const [timelineOpen, setTimelineOpen] = useState(false);
 
   // Hardcoded set until the controller has a generated batch. The GET on mount
   // never calls a model; the refresh button's POST does.
@@ -126,6 +128,30 @@ export default function DashPanel() {
     key: dashKeys.requests(), adminFetch, enabled: ready, staleTime: 0,
     refetchInterval: () => 10_000,
     request: fetchRequests,
+  });
+  const requestPush = useAdminQuery<{
+    enabled: boolean;
+    pending: number;
+    oldestSeconds: number | null;
+    lastPassSeconds: number | null;
+    delivered: number;
+    retries: number;
+    expired: number;
+  }>({
+    key: ['dash', 'request-push'],
+    adminFetch,
+    enabled: ready && !!auth,
+    refetchInterval: 20000,
+    request: async (_fetcher, signal) => {
+      const response = await fetch('/room/admin/request-push', {
+        headers: { Authorization: `Basic ${auth}` },
+        signal,
+        cache: 'no-store',
+      });
+      if (response.status === 404) return { enabled: false, pending: 0, oldestSeconds: null, lastPassSeconds: null, delivered: 0, retries: 0, expired: 0 };
+      if (!response.ok) throw new Error('Request notification metrics unavailable');
+      return response.json();
+    },
   });
   const suggestionsQuery = useAdminQuery<string[] | null>({
     key: dashKeys.suggestions(), adminFetch, enabled: ready,
@@ -393,12 +419,15 @@ export default function DashPanel() {
             title="Queue"
             sub={`${upcoming.length} upcoming`}
             right={
+              <div className="flex items-center gap-3">
+              <button type="button" className="text-[11px] underline" onClick={() => setTimelineOpen(true)}>Full timeline</button>
               <span
                 title={nextTransitionHint}
                 className="text-[9px] font-bold tracking-[0.18em] text-muted uppercase"
               >
                 Next transition: <span className="text-ink">{nextTransition}</span>
               </span>
+              </div>
             }
             bodyClass="px-3.5 py-1.5"
           >
@@ -823,6 +852,18 @@ export default function DashPanel() {
       </Card>
 
       <RequestsCard requests={requests} err={reqErr} tz={tz} locale={locale} />
+      {requestPush.data?.enabled && (
+        <Card title="Request notifications" sub="Counts since the room service started">
+          <p className="text-[12px] text-muted">
+            {requestPush.data.pending} pending · Oldest {requestPush.data.oldestSeconds == null ? '—' : `${requestPush.data.oldestSeconds} s`}
+            {' · '}Last pass {requestPush.data.lastPassSeconds == null ? '—' : `${requestPush.data.lastPassSeconds} s`}
+          </p>
+          <p className="text-[12px] text-muted">
+            {requestPush.data.delivered} delivered · {requestPush.data.retries} retries · {requestPush.data.expired} expired
+          </p>
+        </Card>
+      )}
+      <AirTimeline open={timelineOpen} onOpenChange={setTimelineOpen} adminFetch={adminFetch} timezone={tz} locale={locale} />
 
       {!status && !err && <div className="text-muted italic">connecting…</div>}
 

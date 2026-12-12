@@ -38,6 +38,7 @@ def test_receipt_notification_is_durable_private_and_retries_until_delivered(tmp
     watch = receipt_push.RequestWatch(store, notifier, lambda request_id: {
         "phase": phase[0], "track": {"artist": "Кино", "title": "Звезда"}})
     try:
+        assert store.request_push_summary(now)["pending"] == 1
         assert watch.tick() == 0 and deliveries == []
         phase[0] = "aired"
         assert watch.tick() == 0 and len(store.pending_request_push()) == 1
@@ -45,6 +46,8 @@ def test_receipt_notification_is_durable_private_and_retries_until_delivered(tmp
         assert watch.tick() == 0 and len(deliveries) == 2
         assert deliveries[0]["tag"] == deliveries[1]["tag"]
         assert deliveries[0]["title"] == "Ваш заказ в эфире"
+        assert watch.summary().keys() == {"pending", "oldestSeconds", "lastPassSeconds", "delivered", "retries", "expired"}
+        assert watch.summary()["delivered"] == watch.summary()["retries"] == 1
     finally:
         store.close()
 

@@ -51,6 +51,7 @@ const DRAWER_TITLES: Record<PlayerDrawer, string> = {
   request: 'Заказать трек',
   schedule: 'Расписание',
   chat: 'Чат',
+  signal: 'Диагностика сигнала',
 };
 
 // Hoisted so the DotRail counts memo below keeps stable element references —
@@ -67,9 +68,10 @@ export default function ClassicSkin({ portalNode }: SkinProps) {
   const {
     nowPlaying, context, dj, activeShow, listeners, llmTokens,
     state, session, trackStartedAt, timezone, locale,
+    lastMetadataAt, refreshMetadata,
   } = usePlayerFeed();
   const boothFeed = session.messages;
-  const { audioRef, tunedIn, status, volume, muted, offline, signal } = usePlayerAudio();
+  const { audioRef, tunedIn, status, volume, muted, offline, signal, reconnects, playingFormat } = usePlayerAudio();
   const { tune, toggleMute, setVolume, submitRequest: coreSubmitRequest, pollRequest } =
     usePlayerActions();
   const { showOverlay, tuneInFromOverlay, handleTune } = useTuneInGate();
@@ -103,6 +105,7 @@ export default function ClassicSkin({ portalNode }: SkinProps) {
 
   const [chatEvents, setChatEvents] = useState<FeedItem[]>([]);
   const openChat = useCallback(() => setDrawer('chat'), []);
+  const openSignal = useCallback(() => setDrawer('signal'), []);
 
   // Web Push (lib/roomPush.ts). Переподписка на каждом открытии плеера: имя для
   // упоминаний не должно отставать от подписки, а подписку, потерянную комнатой,
@@ -377,6 +380,7 @@ export default function ClassicSkin({ portalNode }: SkinProps) {
         latencyMs={signal.latencyMs}
         signalQuality={signal.quality}
         listeners={listenerCount}
+        onOpenSignal={openSignal}
       />
 
       <Sheet
@@ -409,6 +413,19 @@ export default function ClassicSkin({ portalNode }: SkinProps) {
         {drawer === 'schedule' && <ScheduleDrawer activeShow={activeShow} context={context} />}
         {drawer === 'chat'     && <ChatDrawer items={chatItems} send={room.send} sending={room.sending}
           roomUnavailable={room.roomUnavailable} />}
+        {drawer === 'signal' && (
+          <div className="space-y-3">
+            <dl className="space-y-2 text-sm">
+              <div><dt className="font-bold">Звук</dt><dd>{status === 'playing'
+                ? (playingFormat ? `Аудиовыход браузера · ${playingFormat}` : 'Аудиовыход браузера')
+                : status === 'connecting' ? 'Подключение' : 'Выключен'}</dd></div>
+              <div><dt className="font-bold">Переподключения</dt><dd>{reconnects}</dd></div>
+              <div><dt className="font-bold">Обновление данных эфира</dt><dd>{lastMetadataAt ? new Date(lastMetadataAt).toLocaleTimeString(locale) : 'Ожидается'}</dd></div>
+              <div><dt className="font-bold">Обновление чата</dt><dd>{room.lastSuccessAt ? new Date(room.lastSuccessAt).toLocaleTimeString(locale) : 'Ожидается'}</dd></div>
+            </dl>
+            <button type="button" className="v3-focus border border-ink px-3 py-2 text-sm" onClick={refreshMetadata}>Обновить данные эфира</button>
+          </div>
+        )}
       </Sheet>
 
       <AnimatePresence>

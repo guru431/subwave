@@ -23,7 +23,7 @@ import { tagBatch, TAGGER_CONTRACT_VERSION } from '../music/tagger-core.js';
 import { promptVocabHash } from '../music/embeddings.js';
 import { activeModelLabel } from '../llm/provider.js';
 import { queue } from '../broadcast/queue.js';
-import { tagger, taggerView, startAnalyzer, startReconcile } from '../broadcast/tagger.js';
+import { tagger, taggerView, startAnalyzer, startReconcile, startEmbeddingRefresh } from '../broadcast/tagger.js';
 import { refreshAutoPlaylist } from '../broadcast/scheduler.js';
 import * as mapProjection from '../music/map-projection.js';
 import { validateBody, validateBodyAsync } from '../middleware/validate.js';
@@ -31,6 +31,8 @@ import { blockEntrySchema, blockRuleSchema } from '../schemas/blocklist.js';
 import { manualTagSchema, originalYearSchema, sceneMergeSchema } from '../schemas/library.js';
 import type { z } from 'zod';
 import { diagnoseTrackRotation } from '../music/track-rotation-diagnostic.js';
+import { reconcilePreviewState, startReconcilePreview } from '../music/reconcile-preview.js';
+import { embeddingBatchSize, embeddingRefreshQueue } from '../music/tag-library/embed.js';
 
 type ManualTagBody = z.output<ReturnType<typeof manualTagSchema>>;
 type OriginalYearBody = z.output<ReturnType<typeof originalYearSchema>>;
@@ -40,7 +42,12 @@ export const router = express.Router();
 
 router.get('/library/rotation/:id', requireAdmin, async (req, res) => {
   try {
-    const result = await diagnoseTrackRotation(req.params.id, typeof req.query.showId === 'string' ? req.query.showId : undefined);
+    const rawAt = req.query.at;
+    const at = typeof rawAt === 'string' ? new Date(rawAt) : undefined;
+    if (rawAt !== undefined && (!at || !Number.isFinite(at.getTime()))) {
+      return res.status(400).json({ error: 'invalid programme time' });
+    }
+    const result = await diagnoseTrackRotation(req.params.id, typeof req.query.showId === 'string' ? req.query.showId : undefined, at);
     res.setHeader('Cache-Control', 'no-store');
     if (!result) return res.status(404).json({ error: 'Трек отсутствует в индексе станции' });
     res.json(result);
@@ -680,6 +687,55 @@ router.post('/library/analyze', requireAdmin, (req, res) => {
 
 // Walk Navidrome and prune rows for tracks that no longer exist there. Usable
 // at 100% coverage; shares the tagger's single-flight slot.
+router.get('/library/embedding-refresh', requireAdmin, async (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  try {
+    await library.load();
+    const { changed, missing } = embeddingRefreshQueue();
+    const count = changed.length + missing.length;
+    const batch = Math.max(1, Math.min(50, settings.get().embedding?.batchSize ?? 25));
+    const stored = db.getEmbeddingMeta()?.model;
+    const fullRebuild = !!stored && db.vectorCount() > 0 && stored !== embeddings.activeModelLabel();
+    const examples = (ids: string[]) => ids.slice(0, 5).map(id => {
+      const track = db.getTrack(id);
+      return { id, title: track?.title, artist: track?.artist };
+    });
+    res.json({
+      count,
+      running: tagger.running,
+      fullRebuild,
+      estimatedBatches: Math.ceil(count / embeddingBatchSize(batch)),
+      changed: { count: changed.length, examples: examples(changed) },
+      missing: { count: missing.length, examples: examples(missing) },
+    });
+  } catch (error) {
+    res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
+  }
+});
+
+router.post('/library/embedding-refresh', requireAdmin, (_req, res) => {
+  if (tagger.running) return res.status(409).json({ error: 'tagger already running' });
+  startEmbeddingRefresh();
+  res.status(202).json({ ok: true });
+});
+
+router.post('/library/reconcile/preview', requireAdmin, (_req, res) => {
+  void startReconcilePreview();
+  res.status(202).json({ status: 'running' });
+});
+
+router.get('/library/reconcile/preview', requireAdmin, (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const state = reconcilePreviewState();
+  if (state.status !== 'ready') return res.json(state);
+  if (req.query.download === '1') {
+    res.attachment('reconcile-preview.json');
+    return res.json(state.report);
+  }
+  const { affected, ...summary } = state.report;
+  return res.json({ status: 'ready', report: { ...summary, affected: affected.slice(0, 20) } });
+});
+
 router.post('/library/reconcile', requireAdmin, (req, res) => {
   if (tagger.running) return res.status(409).json({ error: 'a tagger/analyzer run is already active', tagger });
   startReconcile();

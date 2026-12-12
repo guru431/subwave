@@ -443,6 +443,9 @@ export class Queue {
   // automatic rotate together, so a second map would be a second source of
   // truth for it. Only the CAP is per-caller, which is what `rotate` records.
   _pendingJingles = new Map<string, { at: number; rotate: boolean }>();
+  private readonly _jingleOutcomes = new Map<string, {
+    at: number; rotate: boolean; status: 'aired' | 'unconfirmed'; confirmedAt: number | null;
+  }>();
   _tracksSinceJingle = 0;       // track boundaries since the last controller-drawn jingle — the count radio.liq's rotate used to keep (#1619)
   _lastRotateJingle: string | null = null; // last jingle the controller drew — anti-repeat for jingle-rotate.pickRotateJingle
   _bedCatalog = beds.catalog;
@@ -3235,8 +3238,14 @@ export class Queue {
     if (inFlight >= (rotate ? PENDING_ROTATE_JINGLE_MAX : PENDING_JINGLE_MAX)) {
       return { ok: false as const, reason: 'queue-full' as const };
     }
-    await writeHandoff(config.liquidsoap.jingleFile, jingles.jingleUri(path), { maxWaitMs: 5000 });
-    this._pendingJingles.set(filename, { at: Date.now(), rotate });
+    const pending = { at: Date.now(), rotate };
+    this._pendingJingles.set(filename, pending);
+    try {
+      await writeHandoff(config.liquidsoap.jingleFile, jingles.jingleUri(path), { maxWaitMs: 5000 });
+    } catch (error) {
+      if (this._pendingJingles.get(filename) === pending) this._pendingJingles.delete(filename);
+      throw error;
+    }
     // The sidecar's own script, not the hashed filename: every other segment
     // turn in the booth log and the DJ's chat history carries prose, and
     // `jingle_a1b2c3d4.wav` reads as noise next to them (playSfx logs its
@@ -3316,10 +3325,31 @@ export class Queue {
   retirePendingJingles() {
     const now = Date.now();
     for (const [name, p] of this._pendingJingles) {
-      if (now - p.at > PENDING_JINGLE_TTL_MS || jingleAiredAtMs(name) >= p.at) {
+      const airedAt = jingleAiredAtMs(name);
+      const confirmed = airedAt >= p.at;
+      if (confirmed || now - p.at > PENDING_JINGLE_TTL_MS) {
         this._pendingJingles.delete(name);
+        this._jingleOutcomes.delete(name);
+        this._jingleOutcomes.set(name, { ...p, status: confirmed ? 'aired' : 'unconfirmed', confirmedAt: confirmed ? airedAt : null });
+        if (this._jingleOutcomes.size > 200) {
+          const oldest = this._jingleOutcomes.keys().next().value;
+          if (oldest) this._jingleOutcomes.delete(oldest);
+        }
       }
     }
+  }
+
+  jingleDispatchStatus(filename: string) {
+    const pending = this._pendingJingles.get(filename);
+    const entry = pending
+      ? { ...pending, status: 'waiting' as const, confirmedAt: null }
+      : this._jingleOutcomes.get(filename);
+    return entry ? {
+      status: entry.status,
+      source: entry.rotate ? 'rotation' : 'operator',
+      submittedAt: entry.at,
+      confirmedAt: entry.confirmedAt,
+    } : null;
   }
 
   // Called by the now-playing watcher when Liquidsoap reports a new track.
@@ -4241,18 +4271,43 @@ export class Queue {
     let remaining = this.remainingSecOnAir();
     if (remaining == null) return null;
     for (const ahead of this.upcoming.slice(0, idx)) {
-      let d = Number(ahead.track?.duration) || 0;
-      if (!d && ahead.track?.id) d = Number(library.get(ahead.track.id)?.durationSec) || 0;
-      if (!d) return null;
-      // Fork: an unsent item's cues are stamped only at its drain — count it
-      // the way the drain will cut it (undrainedPlayableSec).
-      const playable = ahead.sent
-        ? playableDurationSec(d, ahead.cueOutSec ?? null, ahead.cueInSec ?? null)
-        : this.undrainedPlayableSec(ahead, d);
+      const playable = this.forecastItemDuration(ahead);
       if (playable == null) return null;
       remaining += playable;
     }
     return remaining + this.hiddenDelayBeforeItemAirs(item);
+  }
+
+  private forecastItemDuration(item: QueueItem): number | null {
+    let duration = Number(item.track?.duration) || 0;
+    if (!duration && item.track?.id) duration = Number(library.get(item.track.id)?.durationSec) || 0;
+    if (!duration) return null;
+    return item.sent ? playableDurationSec(duration, item.cueOutSec ?? null, item.cueInSec ?? null)
+      : this.undrainedPlayableSec(item, duration);
+  }
+
+  upcomingTimeline() {
+    this.retirePendingJingles();
+    const now = Date.now();
+    let elapsed = this.remainingSecOnAir();
+    const rows = this.upcoming.map((item, index) => {
+      const duration = this.forecastItemDuration(item);
+      const pauseSeconds = Number(item.pauseDelaySec) || 0;
+      const bedSeconds = Number(item.bedDelaySec) || 0;
+      const startsAt = elapsed == null ? null : now + (elapsed + pauseSeconds + bedSeconds) * 1000;
+      const endsAt = startsAt == null || duration == null ? null : startsAt + duration * 1000;
+      elapsed = endsAt == null ? null : (endsAt - now) / 1000;
+      return {
+        position: index + 1,
+        title: item.track.title,
+        artist: item.track.artist,
+        startsAt, endsAt, pauseSeconds, bedSeconds,
+        sent: item.sent === true,
+        request: Boolean(item.requestedBy && !item.operator),
+      };
+    });
+    const showBoundaryAt = showBoundary.nextShowBoundaryMs(now, showBoundary.BOUNDARY_MAX_HORIZON_SEC);
+    return { rows, showBoundaryAt, pendingJingles: [...this._pendingJingles.keys()] };
   }
 
   // Fork: the span an UNSENT item will air for, composed exactly as the drain
@@ -4723,6 +4778,7 @@ export class Queue {
   // /now-playing poll never has to touch the disk.
   startWatcher() {
     const tick = async () => {
+      if (this._pendingJingles.size) this.retirePendingJingles();
       this._nowPlaying = await this.readNowPlayingFromDisk();
       this._nowPlayingFresh = true;
       this.onTrackStarted(this._nowPlaying);

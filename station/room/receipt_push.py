@@ -1,6 +1,7 @@
 """Отдельное согласие на уведомление об одном заказе; квитанция — capability."""
 import json
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -22,16 +23,34 @@ def fetch_receipt(base: str, request_id: str) -> dict | None:
 
 
 class RequestWatch:
-    def __init__(self, store, notifier, fetch):
+    def __init__(self, store, notifier, fetch, clock=time.monotonic):
         self.store, self.notifier, self.fetch = store, notifier, fetch
+        self.clock = clock
+        self.lock = threading.Lock()
+        self.last_seconds = None
+        self.totals = {"delivered": 0, "retries": 0, "expired": 0}
+
+    def summary(self) -> dict:
+        counts = self.store.request_push_summary()
+        with self.lock:
+            return {
+                "pending": counts["pending"],
+                "oldestSeconds": counts["oldestSeconds"],
+                "lastPassSeconds": self.last_seconds,
+                **self.totals,
+                "expired": self.totals["expired"] + counts["ttlExpired"],
+            }
 
     def tick(self) -> int:
+        started = self.clock()
+        outcomes = {"delivered": 0, "retries": 0, "expired": 0}
         sent = 0
         for row in self.store.pending_request_push():
             try:
                 receipt = self.fetch(row["request_id"])
                 if receipt is None:
-                    self.store.finish_request_push(row)
+                    if self.store.finish_request_push(row):
+                        outcomes["expired"] += 1
                     continue
                 phase = receipt.get("phase")
                 if phase not in TERMINAL:
@@ -50,9 +69,17 @@ class RequestWatch:
                 if 200 <= status < 300 or status in (404, 410):
                     self.store.finish_request_push(row)
                     sent += 1
+                    outcomes["delivered" if 200 <= status < 300 else "expired"] += 1
+                else:
+                    outcomes["retries"] += 1
             except Exception as e:
+                outcomes["retries"] += 1
                 # Не журналировать capability и endpoint, включая текст сетевой ошибки.
                 print(f"room: квитанция push: {type(e).__name__}", file=sys.stderr, flush=True)
+        with self.lock:
+            for name, count in outcomes.items():
+                self.totals[name] += count
+            self.last_seconds = round(self.clock() - started, 3)
         return sent
 
     def run(self) -> None:

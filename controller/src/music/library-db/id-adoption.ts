@@ -206,9 +206,7 @@ export interface AdoptionResult {
   map: Map<string, string>;
 }
 
-export function adoptRotatedIds(liveIds: ReadonlySet<string>): AdoptionResult {
-  const d = requireDb();
-  const all = (d.prepare('SELECT id FROM tracks').all() as Array<{ id: string }>).map((r) => r.id);
+export function planRotatedIds(all: Iterable<string>, liveIds: ReadonlySet<string>): Array<[string, string]> {
   const pairs: Array<[string, string]> = [];
   const claimed = new Set<string>();
   for (const old of all) {
@@ -220,6 +218,13 @@ export function adoptRotatedIds(liveIds: ReadonlySet<string>): AdoptionResult {
     claimed.add(neu);
     pairs.push([old, neu]);
   }
+  return pairs;
+}
+
+export function adoptRotatedIds(liveIds: ReadonlySet<string>): AdoptionResult {
+  const d = requireDb();
+  const all = (d.prepare('SELECT id FROM tracks ORDER BY id').all() as Array<{ id: string }>).map((r) => r.id);
+  const pairs = planRotatedIds(all, liveIds);
   if (pairs.length === 0) return { adopted: 0, map: new Map() };
 
   const plan = columnPlan();

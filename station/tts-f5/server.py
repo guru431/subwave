@@ -96,7 +96,8 @@ def build_service() -> Service:
         if engine.device.startswith("cuda") and "float16" not in engine.dtype:
             raise RuntimeError(f"модель на {engine.device} в {engine.dtype}, ожидался fp16")
     return Service(engine, voices, env.get("F5_DEFAULT_VOICE", "ru-host"), accent, Worker(),
-                   queue_wait=float(env.get("QUEUE_WAIT", "60")))
+                   queue_wait=float(env.get("QUEUE_WAIT", "60")),
+                   chunk_diagnostics=env.get("F5_CHUNK_DIAGNOSTICS") == "1")
 
 
 @app.on_event("startup")

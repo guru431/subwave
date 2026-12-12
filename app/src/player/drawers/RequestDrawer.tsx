@@ -6,6 +6,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, Text, TextInput, View } from 'react-native';
 import type { StationApi } from '@/lib/api';
 import type { NowPlayingTrack, RequestResult, StationContext } from '@/lib/types';
+import { savedRequests, updateRequestHistory } from '@/lib/requestHistory';
+import { useAppActive } from '@/hooks/useAppActive';
 import { useTheme } from '@/theme/ThemeContext';
 
 const SUCCESS_HOLD_MS = 2800;
@@ -55,28 +57,35 @@ export interface RequestDrawerProps {
   api: StationApi;
   nowPlaying: NowPlayingTrack | null;
   context: StationContext | null;
+  visible: boolean;
   onClose: () => void;
 }
 
-export default function RequestDrawer({ api, nowPlaying, context, onClose }: RequestDrawerProps) {
+export default function RequestDrawer({ api, nowPlaying, context, onClose, visible }: RequestDrawerProps) {
   const { colors } = useTheme();
   const [requestText, setRequestText] = useState('');
   const [requesterName, setRequesterName] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [result, setResult] = useState<RequestResult | null>(null);
+  const [historyVersion, setHistoryVersion] = useState(0);
+  const [historyError, setHistoryError] = useState<string | null>(null);
 
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pollTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pollStop = useRef(false);
+  const mounted = useRef(false);
+  const visibleRef = useRef(visible);
 
-  useEffect(
-    () => () => {
+  useEffect(() => { visibleRef.current = visible; }, [visible]);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
       pollStop.current = true;
       if (closeTimer.current) clearTimeout(closeTimer.current);
       if (pollTimer.current) clearTimeout(pollTimer.current);
-    },
-    [],
-  );
+    };
+  }, []);
 
   const chips = useMemo(
     () => buildSuggestions(nowPlaying, context),
@@ -90,8 +99,8 @@ export default function RequestDrawer({ api, nowPlaying, context, onClose }: Req
       // pager page, so a stale id would turn the guard above into a no-op and
       // every later request would hang on "Closing…".
       closeTimer.current = null;
-      onClose();
-      setTimeout(() => setResult(null), 300);
+      if (visibleRef.current) onClose();
+      setResult(null);
     }, SUCCESS_HOLD_MS);
   };
 
@@ -138,16 +147,25 @@ export default function RequestDrawer({ api, nowPlaying, context, onClose }: Req
     } catch {
       data = { success: false, message: 'Request failed. Is the station up?' };
     } finally {
-      setIsSubmitting(false);
+      if (mounted.current) setIsSubmitting(false);
     }
     if (!data) return;
+    if (data.success && data.requestId) {
+      updateRequestHistory(api.base, data.requestId).then(
+        () => { if (mounted.current) setHistoryVersion(version => version + 1); },
+        () => { if (mounted.current) setHistoryError('Could not save this receipt on the device.'); },
+      );
+    }
+    if (!mounted.current) return;
     if (!data.success) {
       setResult(data);
       return;
     }
     setRequestText('');
     setResult({ success: true, pending: true, ack: templatedAck(askedName), requestText: askedText });
-    if (data.requestId) startPolling(data.requestId);
+    if (data.requestId) {
+      startPolling(data.requestId);
+    }
     else scheduleClose();
   };
 
@@ -261,6 +279,100 @@ export default function RequestDrawer({ api, nowPlaying, context, onClose }: Req
           </>
         )}
       </Pressable>
+      {historyError && <Text className="text-muted mt-3">{historyError}</Text>}
+      {visible && <RequestHistory key={historyVersion} api={api} />}
+    </View>
+  );
+}
+
+function RequestHistory({ api }: { api: StationApi }) {
+  const [ids, setIds] = useState<string[]>([]);
+  const [rows, setRows] = useState<Record<string, RequestResult>>({});
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const appActive = useAppActive();
+
+  useEffect(() => {
+    let active = true;
+    savedRequests(api.base).then(
+      stored => { if (active) setIds(stored); },
+      () => { if (active) setError('Could not read the receipts on this device.'); },
+    );
+    return () => { active = false; };
+  }, [api.base]);
+
+  useEffect(() => {
+    if (!ids.length || !appActive || busy) return;
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+    const refresh = async () => {
+      const responses = await Promise.allSettled(ids.map(id => api.pollRequest(id, controller.signal)));
+      if (controller.signal.aborted) return;
+      setRows(previous => {
+        const next = { ...previous };
+        responses.forEach((result, index) => {
+          if (result.status === 'fulfilled') next[ids[index]!] = result.value;
+        });
+        return next;
+      });
+      setError(responses.some(response => response.status === 'rejected') ? 'Some receipts could not be refreshed.' : null);
+      timer = setTimeout(refresh, 15000);
+    };
+    void refresh();
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
+  }, [api, ids, appActive, busy]);
+
+  async function changeHistory(id?: string) {
+    setBusy(true);
+    try {
+      if (id) {
+        const receipt = await api.withdrawRequest(id);
+        setRows(previous => ({ ...previous, [id]: receipt }));
+      } else {
+        await updateRequestHistory(api.base, null);
+        setIds([]);
+        setRows({});
+      }
+      setError(null);
+    } catch (problem) {
+      setError(id && problem instanceof Error ? problem.message : 'Could not clear receipts.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!ids.length && !error) return null;
+  return (
+    <View className="mt-5">
+      <Text className="font-body-semibold text-ink">Request history</Text>
+      {error && <Text className="text-muted">{error}</Text>}
+      {ids.map(id => {
+        const receipt = rows[id];
+        const name = [receipt?.track?.artist, receipt?.track?.title].filter(Boolean).join(' — ');
+        return (
+          <View key={id} className="mt-3">
+            <Text className="font-body-medium text-ink">{name || 'Request'} · {receipt?.cancelledByListener
+              ? 'Withdrawn' : receipt?.phase ?? (receipt?.status === 'unknown' ? 'Receipt expired' : 'Checking status…')}</Text>
+            {receipt?.ack && <Text className="text-muted">{receipt.ack}</Text>}
+            {receipt?.message && receipt.message !== receipt.ack && <Text className="text-muted">{receipt.message}</Text>}
+            {receipt?.estimatedWaitSec != null && (
+              <Text className="text-muted">About {Math.max(1, Math.ceil(receipt.estimatedWaitSec / 60))} min</Text>
+            )}
+            {receipt?.waitReason && <Text className="text-muted">{receipt.waitReason}</Text>}
+            {receipt?.canCancel && (
+              <Pressable accessibilityRole="button" disabled={busy} onPress={() => void changeHistory(id)}>
+                <Text className="text-accent">Withdraw request</Text>
+              </Pressable>
+            )}
+          </View>
+        );
+      })}
+      {!!ids.length && <Pressable className="mt-3" accessibilityRole="button" disabled={busy} onPress={() => void changeHistory()}>
+        <Text className="text-muted">Clear this station’s history</Text>
+      </Pressable>}
     </View>
   );
 }

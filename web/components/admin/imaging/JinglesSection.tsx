@@ -13,6 +13,8 @@ import { Btn, Seg } from '../ui';
 import { PreviewButton, type SettingsData, type SaveSettings } from '../settings/shared';
 import type { JingleImportFailure, JingleImportResult, ImagingSubmitResult } from './types';
 import { notify } from '../../../lib/notify';
+import { adminJson, useAdminMutation } from '../../../lib/admin-query';
+import { imagingKeys } from './queries';
 import {
   IMAGING_DESCRIPTION_MAX,
   JINGLE_RATIO_BOUNDS,
@@ -42,6 +44,21 @@ interface JinglesSectionProps {
   ) => Promise<JingleImportResult | null>;
   onDelete: (filename: string | null) => void;
   adminFetch: (path: string, init?: RequestInit) => Promise<Response>;
+}
+
+function AirJingleButton({ filename, disabled, adminFetch }: {
+  filename: string;
+  disabled: boolean;
+  adminFetch: JinglesSectionProps['adminFetch'];
+}) {
+  const air = useAdminMutation<{ ok: boolean }, string>({
+    adminFetch,
+    request: (name, fetcher) => adminJson(fetcher, `/jingles/${encodeURIComponent(name)}/play`, { method: 'POST' }),
+    onDone: async (_result, _name, client) => {
+      await client.invalidateQueries({ queryKey: imagingKeys.jingles() });
+    },
+  });
+  return <Btn sm disabled={disabled || air.isPending} onClick={() => air.mutate(filename)}>Queue for air</Btn>;
 }
 
 function JingleCreateModal({
@@ -403,12 +420,22 @@ export function JinglesSection({
                     {j.builtin && <Badge variant="solid">builtin</Badge>}
                     {j.source === 'upload' && <Badge variant="ink">uploaded</Badge>}
                   </MetaLine>
+                  {j.dispatch && (
+                    <p className="mt-1 text-[11px] text-muted">
+                      {j.dispatch.source === 'operator' ? 'Operator' : 'Rotation'} · {j.dispatch.status === 'waiting'
+                        ? 'Waiting for a safe boundary' : j.dispatch.status === 'aired'
+                          ? `Aired · ${new Date(j.dispatch.confirmedAt ?? j.dispatch.submittedAt).toLocaleTimeString()}`
+                          : 'Playback unconfirmed'}
+                    </p>
+                  )}
                 </div>
                 <div className="flex flex-none items-center gap-2">
                   <PreviewButton
                     path={`/jingles/${encodeURIComponent(j.filename)}/audio`}
                     adminFetch={adminFetch}
+                    label="Preview"
                   />
+                  <AirJingleButton filename={j.filename} disabled={busy || j.dispatch?.status === 'waiting'} adminFetch={adminFetch} />
                   <span title={j.builtin ? 'The default ident can’t be deleted' : 'Delete this jingle'}>
                     <Button
                       type="button"

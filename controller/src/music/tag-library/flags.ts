@@ -28,6 +28,7 @@ export function clamp01(n: number): number {
 }
 
 interface CliFlags {
+  refreshEmbeddingsOnly: boolean;
   limit: number;
   batchSize: number | null;
   seedCount: number | null;
@@ -60,6 +61,7 @@ export function parseFlags(): CliFlags {
   // null = no --batch flag → fall back to settings.embedding.batchSize in main().
   const rawBatch = parseIntFlag(args, '--batch');
   return {
+    refreshEmbeddingsOnly: args.includes('--refresh-embeddings-only'),
     limit: parseIntFlag(args, '--limit') ?? Infinity,
     batchSize: rawBatch !== null ? Math.max(1, Math.min(50, rawBatch)) : null,
     seedCount: parseIntFlag(args, '--seeds'),

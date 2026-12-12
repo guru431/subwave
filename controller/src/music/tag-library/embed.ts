@@ -7,6 +7,16 @@ import { resolveEraYear } from '../show-filter.js';
 import { reportProgress } from '../tagger-progress.js';
 import { logEvent } from './log.js';
 
+export function embeddingRefreshQueue() {
+  const changed = db.textVectorDirtyIds();
+  const missing = db.allTaggedIds().filter(id => !db.hasVector(id));
+  return { changed, missing };
+}
+
+export function embeddingBatchSize(batchSize: number): number {
+  return Math.max(8, Math.min(64, batchSize * 2));
+}
+
 export async function phaseEmbed(
   targetIds: string[],
   batchSize: number,
@@ -16,13 +26,9 @@ export async function phaseEmbed(
 ): Promise<void> {
   // A dirty vector stays searchable until this pass replaces it, so it is
   // included even though hasVector(id) is true.
-  const needsEmbed: string[] = db.textVectorDirtyIds();
+  const { changed, missing } = embeddingRefreshQueue();
+  const needsEmbed = [...changed, ...missing];
   for (const id of targetIds) {
-    if (!db.hasVector(id)) needsEmbed.push(id);
-  }
-  // Already-tagged tracks with no vector yet (legacy v1 imports) can't anchor
-  // the KNN graph without this.
-  for (const id of db.allTaggedIds()) {
     if (!db.hasVector(id)) needsEmbed.push(id);
   }
   const unique = [...new Set(needsEmbed)];
@@ -33,7 +39,7 @@ export async function phaseEmbed(
   logEvent('info', `Building similarity vectors for ${unique.length.toLocaleString('en-GB')} tracks…`);
   reportProgress({ phase: 'embed', label: 'Embedding tracks', done: 0, total: unique.length });
 
-  const embedBatchSize = Math.max(8, Math.min(64, batchSize * 2));
+  const embedBatchSize = embeddingBatchSize(batchSize);
   for (let i = 0; i < unique.length; i += embedBatchSize) {
     const batch = unique.slice(i, i + embedBatchSize);
     const songs = batch.map(id => db.getTrack(id)).filter((t): t is db.TrackRecord => !!t);

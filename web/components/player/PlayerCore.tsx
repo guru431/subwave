@@ -40,6 +40,8 @@ export interface PlayerAudio {
   volume: number;
   muted: boolean;
   idleStopped: boolean;
+  reconnects: number;
+  playingFormat: 'MP3' | 'Opus' | null;
   /** Stream confirmed offline. useStationFeed's streamOnline is null until the
    *  first poll and only flips false after the confirm window. */
   offline: boolean;
@@ -107,6 +109,8 @@ export function PlayerCoreProvider({ children }: { children: ReactNode }) {
     toggleMute,
     muted,
     idleStopped,
+    reconnects,
+    playingFormat,
   } = usePlayer({ opusEnabled: feed.opusEnabled });
 
   // Fork (W07): tuning in or out from the lock screen, headphones or a media
@@ -196,23 +200,26 @@ export function PlayerCoreProvider({ children }: { children: ReactNode }) {
   const {
     nowPlaying, context, dj, activeShow, listeners, streamOnline,
     llmTokens, state, session, trackStartedAt, opusEnabled, timezone, locale,
+    lastMetadataAt, refreshMetadata,
   } = feed;
   const feedValue = useMemo<StationFeed>(
     () => ({
       nowPlaying, context, dj, activeShow, listeners, streamOnline,
       llmTokens, state, session, trackStartedAt, opusEnabled, timezone, locale,
+      lastMetadataAt, refreshMetadata,
     }),
     [nowPlaying, context, dj, activeShow, listeners, streamOnline,
-     llmTokens, state, session, trackStartedAt, opusEnabled, timezone, locale],
+     llmTokens, state, session, trackStartedAt, opusEnabled, timezone, locale, lastMetadataAt, refreshMetadata],
   );
 
   const { latencyMs, quality } = signal;
   const audioValue = useMemo<PlayerAudio>(
     () => ({
       audioRef, attachAudio, tunedIn, status, volume, muted, idleStopped, offline,
+      reconnects, playingFormat,
       signal: { latencyMs, quality },
     }),
-    [audioRef, attachAudio, tunedIn, status, volume, muted, idleStopped, offline, latencyMs, quality],
+    [audioRef, attachAudio, tunedIn, status, volume, muted, idleStopped, offline, latencyMs, quality, reconnects, playingFormat],
   );
 
   return (

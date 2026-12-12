@@ -21,22 +21,45 @@ function hourLabel(h: number): string {
 export default function ArchivesPanel() {
   const { adminFetch, needsAuth, hydrated } = useAdminAuth();
   const archivesQuery = useArchivesQuery(adminFetch, hydrated && !needsAuth);
-  const entries = archivesQuery.data ?? null;
+  const entries = archivesQuery.data?.archives ?? null;
+  const [picked, setPicked] = useState<Set<string>>(() => new Set());
   const [downloading, setDownloading] = useState<string | null>(null);
   const [dlErr, setDlErr] = useState<string | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
   const [clearing, setClearing] = useState(false);
   const [clearErr, setClearErr] = useState<string | null>(null);
+  const [clearResult, setClearResult] = useState<string | null>(null);
 
-  const clearMutation = useAdminMutation<void, void>({
+  const clearMutation = useAdminMutation<{ removed: number; bytes: number; failed?: string[] }, void>({
     adminFetch,
-    request: async (_unused, fetcher) => {
-      await adminJson(fetcher, '/archives', { method: 'DELETE' });
-    },
+    request: (_unused, fetcher) => adminJson(fetcher, '/archives', { method: 'DELETE' }),
     onDone: async (_receipt, _unused, client) => {
       await client.invalidateQueries({ queryKey: operationKeys.archives(), exact: true });
     },
     toastOnError: false,
+  });
+  const pinMutation = useAdminMutation<void, { paths: string[]; pinned: boolean }>({
+    adminFetch,
+    request: async (body, fetcher) => {
+      await adminJson(fetcher, '/archives/pins', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+    },
+    onDone: async (_receipt, _selection, client) => {
+      setPicked(new Set());
+      await client.invalidateQueries({ queryKey: operationKeys.archives(), exact: true });
+    },
+  });
+  const toggleSelection = (paths: string[]) => setPicked(current => {
+    const next = new Set(current);
+    const unselect = paths.every(path => current.has(path));
+    for (const path of paths) {
+      if (unselect) next.delete(path);
+      else next.add(path);
+    }
+    return next;
   });
 
   // The only delete affordance — per-file delete isn't worth the UI for
@@ -44,8 +67,12 @@ export default function ArchivesPanel() {
   const clearArchive = async () => {
     setClearing(true);
     setClearErr(null);
+    setClearResult(null);
     try {
-      await clearMutation.mutateAsync();
+      const { removed, bytes, failed } = await clearMutation.mutateAsync();
+      setClearResult(`Removed ${removed} hours · ${fmtSize(bytes)} freed`);
+      if (failed?.length) setClearErr(`Could not delete ${failed.join(', ')}`);
+      setPicked(new Set());
     } catch (e) {
       setClearErr(e instanceof Error ? e.message : String(e));
     } finally {
@@ -89,6 +116,11 @@ export default function ArchivesPanel() {
   }
 
   const totalBytes = entries.reduce((a, b) => a + b.bytes, 0);
+  const selection = entries.filter(entry => picked.has(entry.path));
+  const pinnedBytes = archivesQuery.data?.pinnedBytes ?? 0;
+  const clearableCount = archivesQuery.data?.clearableCount ?? 0;
+  const clearableBytes = archivesQuery.data?.clearableBytes ?? 0;
+  const nextEligibleDate = archivesQuery.data?.nextEligibleDate;
 
   // The endpoint is behind requireAdmin, so a plain <a download> saves the 401
   // JSON body instead. user:pass@ in the URL is a no-op same-origin and Chrome
@@ -125,19 +157,33 @@ export default function ArchivesPanel() {
           </div>
           <div className="mt-1 text-[11px] leading-[1.6] text-muted">
             Liquidsoap writes one MP3 per clock hour into <code>state/archive/</code>.
-            They&rsquo;re kept until the operator deletes them. There is no automatic rotation,
-            so keep an eye on disk if the station runs 24/7.
+            Pin hours to keep them past the retention window.
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 bg-[var(--ink-softer)] p-3.5">
           <span className="caption">{entries.length} hour{entries.length === 1 ? '' : 's'}</span>
           <span className="caption text-vermilion">{fmtSize(totalBytes)} total</span>
+          <span className="caption">{fmtSize(pinnedBytes)} pinned</span>
+          <span className="caption">
+            {nextEligibleDate ? `Next eligible for cleanup ${nextEligibleDate} (UTC)` : 'No scheduled deletion'}
+          </span>
+          {selection.length > 0 && (
+            <div className="flex items-center gap-2">
+              <span className="caption">{selection.length} selected</span>
+              <Btn sm disabled={pinMutation.isPending || clearing || selection.every(e => e.pinned)} onClick={() =>
+                pinMutation.mutate({ paths: selection.map(e => e.path), pinned: true })
+              }>Pin</Btn>
+              <Btn sm disabled={pinMutation.isPending || clearing || selection.every(e => !e.pinned)} onClick={() =>
+                pinMutation.mutate({ paths: selection.map(e => e.path), pinned: false })
+              }>Unpin</Btn>
+            </div>
+          )}
           <Btn
             sm
             tone="danger"
             className="ml-auto min-h-9 sm:min-h-0"
             onClick={() => setConfirmClear(true)}
-            disabled={clearing || entries.length === 0}
+            disabled={clearing || pinMutation.isPending || !clearableCount}
           >
             {clearing ? 'Clearing…' : 'Clear archive'}
           </Btn>
@@ -150,6 +196,7 @@ export default function ArchivesPanel() {
       {clearErr && (
         <div className="text-[12px] text-[var(--danger)]">clear failed: {clearErr}</div>
       )}
+      {clearResult && <p role="status" className="text-[12px] text-muted">{clearResult}</p>}
 
       {byDate.length === 0 && (
         <Card>
@@ -169,13 +216,22 @@ export default function ArchivesPanel() {
         <Card
           key={group.date}
           title={group.date}
-          right={<Pill>{group.items.length} h · {fmtSize(group.bytes)}</Pill>}
+          right={<div className="flex items-center gap-2">
+            <Btn sm onClick={() => toggleSelection(group.items.map(e => e.path))}>
+              {group.items.every(e => picked.has(e.path)) ? 'Deselect day' : 'Select day'}
+            </Btn>
+            <Pill>{group.items.length} h · {fmtSize(group.bytes)}</Pill>
+          </div>}
         >
           <ul className="divide-y divide-[var(--ink-soft)]">
             {group.items.map(e => (
               <li key={e.path} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 py-2">
                 <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+                  <input type="checkbox" checked={picked.has(e.path)}
+                    aria-label={`Select ${e.date} ${hourLabel(e.hour)}`}
+                    onChange={() => toggleSelection([e.path])} />
                   <span className="mono-num text-[13px] font-bold">{hourLabel(e.hour)}</span>
+                  {e.pinned && <Pill>Pinned</Pill>}
                   <span className="text-[11px] text-muted">{fmtSize(e.bytes)}</span>
                   <span className="text-[10px] text-muted">{relTime(e.mtime)} ago</span>
                 </div>
@@ -201,9 +257,8 @@ export default function ArchivesPanel() {
         title="Clear archive"
         description={
           <>
-            Permanently delete all {entries.length} recorded hour{entries.length === 1 ? '' : 's'}
-            {' '}({fmtSize(totalBytes)})? This frees the disk under <code>state/archive/</code> and
-            cannot be undone. The current hour keeps recording.
+            Permanently delete {clearableCount} recorded hour{clearableCount === 1 ? '' : 's'}
+            {' '}({fmtSize(clearableBytes)}), including pinned hours? The current hour will stay in the archive.
           </>
         }
         confirmLabel="clear archive"

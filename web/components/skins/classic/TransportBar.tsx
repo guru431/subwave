@@ -24,6 +24,7 @@ export interface TransportBarProps {
   signalQuality: SignalQuality;
   /** Current station listener count — shown as text in the signal readout. */
   listeners: number | null;
+  onOpenSignal?: () => void;
 }
 
 const SCALE_NUMS = [0, 50, 100, 150, 200, 250];
@@ -63,6 +64,7 @@ export default memo(function TransportBar({
   latencyMs,
   signalQuality,
   listeners,
+  onOpenSignal,
 }: TransportBarProps) {
   // iOS Safari makes HTMLMediaElement.volume read-only and ignores a Web Audio
   // GainNode inside an installed PWA, so the on-screen slider can't actually
@@ -193,9 +195,10 @@ export default memo(function TransportBar({
         <div className="relative flex min-w-0 items-center justify-center px-1 [border-left:1px_solid_var(--fz-line)] md:px-5 lg:px-6">
           <div className="flex w-full flex-col justify-center gap-1 font-mono lg:gap-1.5">
             <div className="flex items-baseline justify-between gap-1 lg:gap-4">
-              <span className="text-[10px] font-semibold whitespace-nowrap text-ink lg:text-[12px] lg:tracking-[0.04em]">
+              <button type="button" onClick={onOpenSignal} aria-label="Диагностика сигнала"
+                className="v3-focus text-[10px] font-semibold whitespace-nowrap text-ink hover:underline lg:text-[12px] lg:tracking-[0.04em]">
                 Сигнал · <b className={cn('font-bold', qualityTone)}>{qualityLabel}</b>
-              </span>
+              </button>
               <span
                 className="v3-tab-num text-[10px] whitespace-nowrap text-muted lg:text-[12px] lg:tracking-[0.08em]"
                 title={listeners != null ? `${ruListeners(listeners)} · ${latencyText}` : latencyText}

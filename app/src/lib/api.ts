@@ -56,7 +56,8 @@ export interface StationApi {
   /** Like health(), but returns why it failed instead of throwing. */
   probeHealth(signal?: AbortSignal): Promise<HealthResult>;
   postRequest(body: RequestBody): Promise<RequestResult>;
-  pollRequest(id: string): Promise<RequestResult>;
+  pollRequest(id: string, signal?: AbortSignal): Promise<RequestResult>;
+  withdrawRequest(id: string): Promise<RequestResult>;
   /** Like the currently playing track (#991). `songId` is what the client
    *  believes is on air; the controller rejects a stale tap. Error statuses
    *  come back as a LikeResult with `error`; null on network error. */
@@ -182,10 +183,17 @@ export function createApi(
         /* best-effort analytics */
       }
     },
-    pollRequest: async (id) => {
-      const res = await fetchWithTimeout(api(`/request/${encodeURIComponent(id)}`));
+    pollRequest: async (id, signal) => {
+      const res = await fetchWithTimeout(api(`/request/${encodeURIComponent(id)}`), { signal });
       if (res.status === 404) return { success: false, status: 'unknown' };
+      if (!res.ok) throw new Error('Station could not load the receipt.');
       return (await res.json()) as RequestResult;
+    },
+    withdrawRequest: async (id) => {
+      const res = await fetchWithTimeout(api(`/request/${encodeURIComponent(id)}`), { method: 'DELETE' });
+      if (res.status === 404) return { success: false, status: 'unknown' };
+      if (res.ok || res.status === 409) return (await res.json()) as RequestResult;
+      throw new Error('Station could not withdraw the request.');
     },
     likeCurrent: async (songId) => {
       try {

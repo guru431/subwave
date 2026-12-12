@@ -41,7 +41,7 @@ import { adoptAndPrune } from './id-rotation.js';
 import { reportProgress, reportCatalogueReady, formatPhaseBreakdown, sortedPhaseTimings } from './tagger-progress.js';
 import { planRun } from './rescan-scope.js';
 import { acquireStandaloneLock, installPidfileCleanup } from './tagger-lock.js';
-import { phaseEmbed } from './tag-library/embed.js';
+import { embeddingRefreshQueue, phaseEmbed } from './tag-library/embed.js';
 import { logEvent } from './tag-library/log.js';
 import { phaseEnrich } from './tag-library/enrich.js';
 import {
@@ -130,6 +130,10 @@ async function main() {
   const textFormat = embeddings.resolveIndexTextFormat(
     db.getEmbeddingMeta()?.textFormat, db.vectorCount(), flags.reseed,
   );
+  const storedModel = db.getEmbeddingMeta()?.model;
+  if (!flags.reseed && storedModel && db.vectorCount() && storedModel !== embeddings.activeModelLabel()) {
+    throw new Error('The embedding model changed. Re-embed the full index with --reseed.');
+  }
   db.setEmbeddingMeta(embeddings.activeModelLabel(), embeddingDim, textMode, textFormat);
   if (textMode === 'plain' && embeddings.preferredTextMode() === 'prefixed') {
     logEvent(
@@ -144,6 +148,14 @@ async function main() {
   const embedCfg: any = (settings.get() as any).embedding ?? {};
   const maxRounds = flags.maxRounds ?? Math.max(0, embedCfg.maxActiveLearningRounds ?? 3);
   const tagBatchSize = flags.batchSize ?? Math.max(1, Math.min(50, embedCfg.batchSize ?? 25));
+  if (flags.refreshEmbeddingsOnly) {
+    await phaseEmbed([], tagBatchSize, textMode);
+    const remaining = embeddingRefreshQueue();
+    const count = remaining.changed.length + remaining.missing.length;
+    reportProgress({ phase: 'done', label: `Embedding refresh finished · ${count} remaining`, done: count });
+    console.log(`[tag] selective embedding refresh complete (${count} remaining)`);
+    return;
+  }
   const knnK = Math.max(1, embedCfg.knnNeighbours ?? 10);
   const moodVoteThreshold = clamp01(embedCfg.moodVoteThreshold ?? 0.4);
   const confidenceThreshold = clamp01(embedCfg.confidenceThreshold ?? 0.35);

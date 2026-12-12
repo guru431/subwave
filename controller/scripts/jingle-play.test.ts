@@ -18,6 +18,7 @@ const { config } = await import('../src/config.js');
 const { jingleUri } = await import('../src/broadcast/jingles.js');
 const { bedUri } = await import('../src/broadcast/beds.js');
 const { queue } = await import('../src/broadcast/queue.js');
+const library = await import('../src/music/library.js');
 const { setJingleRotateOwner } = await import('../src/broadcast/jingle-rotate.js');
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -63,14 +64,18 @@ test('manual jingle uses a priority handoff without touching the FIFO track hand
   writeFileSync(config.liquidsoap.queueFile, 'existing-track');
 
   await queue.playJingle(filename);
+  assert.equal(queue.jingleDispatchStatus(filename)?.status, 'waiting');
 
   assert.equal(readFileSync(config.liquidsoap.queueFile, 'utf8'), 'existing-track');
   assert.equal(
-    readFileSync(join(STATE, 'jingle-now.txt'), 'utf8'),
-    `annotate:subwave_kind="jingle":${join(jingleDir, filename)}`,
+    readFileSync(join(STATE, 'jingle-now.txt'), 'utf8').replaceAll('\\', '/'),
+    `annotate:subwave_kind="jingle":${join(jingleDir, filename).replaceAll('\\', '/')}`,
   );
   // Also settles the per-file release chain before the next test writes.
   await markAired(filename);
+  queue.retirePendingJingles();
+  assert.equal(queue.jingleDispatchStatus(filename)?.status, 'aired');
+  assert.equal(queue.jingleDispatchStatus(filename)?.source, 'operator');
 });
 
 // The priority queue is a FIFO with no remove path, and the fallback keeps
@@ -372,11 +377,15 @@ test('the count reaches the snapshot, so the next boot can restore it', async ()
   recoverWith({ tracksSinceJingle: 0 });
   queue.onTrackStarted({ title: 'Three', artist: 'C', subsonic_id: 'id-3' } as any);
   queue.persist();
-  await new Promise(resolve => setTimeout(resolve, 700));  // persist() is debounced
-  const snap = JSON.parse(readFileSync(config.queue.file, 'utf8'));
+  let snap = JSON.parse(readFileSync(config.queue.file, 'utf8'));
+  for (let attempt = 0; attempt < 30 && snap.tracksSinceJingle !== 1; attempt++) {
+    await new Promise(resolve => setTimeout(resolve, 50));
+    snap = JSON.parse(readFileSync(config.queue.file, 'utf8'));
+  }
   assert.equal(snap.tracksSinceJingle, 1, 'the absolute count is written, not only derived');
 });
 
 test.after(() => {
+  library.shutdown();
   if (existsSync(STATE)) rmSync(STATE, { recursive: true, force: true });
 });

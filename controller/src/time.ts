@@ -81,8 +81,8 @@ export type ZonedParts = {
   dow: number; // 0-6, Sunday = 0
 };
 
-export function zonedParts(date = new Date()): ZonedParts {
-  const parts = formatterFor(getStationTimezone()).formatToParts(date);
+export function zonedParts(date = new Date(), timezone = getStationTimezone()): ZonedParts {
+  const parts = formatterFor(timezone).formatToParts(date);
   const out: Record<string, string> = {};
   for (const p of parts) out[p.type] = p.value;
   return {

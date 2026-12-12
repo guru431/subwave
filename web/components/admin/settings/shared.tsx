@@ -409,6 +409,12 @@ export interface JingleEntry {
   createdAt?: string;
   builtin?: boolean;
   source?: string;
+  dispatch?: {
+    status: 'waiting' | 'aired' | 'unconfirmed';
+    source: 'operator' | 'rotation';
+    submittedAt: number;
+    confirmedAt: number | null;
+  } | null;
 }
 
 export interface SettingsData {

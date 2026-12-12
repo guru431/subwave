@@ -5,28 +5,30 @@
 import * as subsonic from './subsonic.js';
 import * as library from './library.js';
 import { buildCandidatePool, type GenerateInput } from './playlist-gen.js';
-import { selectAppendable } from './playlist-gen-pure.js';
+import { capPool, selectAppendable } from './playlist-gen-pure.js';
 import * as recipes from './playlist-recipes.js';
 import type { PlaylistRecipeEntry } from './playlist-recipes.js';
 
 export interface SyncOutcome { added: number; prunedMissing?: boolean }
 
-// Sync one recipe: append new-since-last-sync, still-matching tracks. Never
-// removes anything. Returns prunedMissing when the Navidrome playlist is gone.
-export async function syncRecipe(entry: PlaylistRecipeEntry): Promise<SyncOutcome> {
+// Preview and apply both use the same selection and ranking.
+export async function planRecipeSync(entry: PlaylistRecipeEntry) {
   // Current members — the exclude set + the "already there" guard.
   let members: string[];
   try {
     const entries = await subsonic.getPlaylist(entry.playlistId);
     members = (entries || []).map((e: any) => e.id).filter(Boolean);
-  } catch {
-    return { added: 0, prunedMissing: true };
+  } catch (error) {
+    // Code 70 is the Subsonic protocol's confirmed missing entity. Transport,
+    // permission and proxy failures must leave the saved recipe available.
+    if ((error as { subsonicCode?: number }).subsonicCode === 70) return null;
+    throw error;
   }
 
   // Re-resolve the recipe's pool (knobs as hard filters + vibe/mood/genre
   // sources), excluding what's already in the playlist.
   const input: GenerateInput = { ...entry.recipe, excludeTrackIds: members };
-  const { pool } = await buildCandidatePool(input);
+  const { pool, reasons } = await buildCandidatePool(input);
 
   // Annotate each candidate with its library add-date so "new since last sync"
   // can act; Subsonic-only rows read null and never qualify.
@@ -38,18 +40,33 @@ export async function syncRecipe(entry: PlaylistRecipeEntry): Promise<SyncOutcom
   const sinceIso = entry.lastSyncedAt ?? entry.createdAt;
   const requireVibe = Boolean(entry.recipe.prompt && entry.recipe.prompt.trim());
 
-  const additions = selectAppendable(pool, {
+  const eligible = selectAppendable(pool, {
     sinceIso,
     requireVibe,
-    cap: entry.perSyncCap,
+    cap: 0,
     excludeIds: new Set(members),
   });
+  const additions = capPool(eligible, entry.perSyncCap);
+  return { sinceIso, additions, overCap: eligible.length - additions.length, reasons };
+}
 
-  if (additions.length) {
-    await subsonic.addToPlaylist(entry.playlistId, additions.map((t) => t.id));
-  }
-  recipes.recordSync(entry.playlistId, additions.length);
-  return { added: additions.length };
+const running = new Map<string, Promise<SyncOutcome>>();
+
+// Manual and post-tag syncs share one in-flight write per playlist.
+export function syncRecipe(entry: PlaylistRecipeEntry): Promise<SyncOutcome> {
+  const pending = running.get(entry.playlistId);
+  if (pending) return pending;
+  const operation = (async () => {
+    const plan = await planRecipeSync(entry);
+    if (!plan) return { added: 0, prunedMissing: true };
+    if (plan.additions.length) {
+      await subsonic.addToPlaylist(entry.playlistId, plan.additions.map((t) => t.id));
+    }
+    recipes.recordSync(entry.playlistId, plan.additions.length);
+    return { added: plan.additions.length };
+  })().finally(() => running.delete(entry.playlistId));
+  running.set(entry.playlistId, operation);
+  return operation;
 }
 
 // Sync every recipe-backed playlist. Per-recipe try/catch (one bad recipe never

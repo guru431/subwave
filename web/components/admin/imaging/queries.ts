@@ -33,7 +33,13 @@ function useImagingResource<T>(
 }
 
 export const useJinglesQuery = (adminFetch: AdminFetch, enabled: boolean) =>
-  useImagingResource<JinglesData>(imagingKeys.jingles(), '/jingles', adminFetch, enabled);
+  useAdminQuery<JinglesData>({
+    key: imagingKeys.jingles(),
+    adminFetch,
+    enabled,
+    request: (fetcher, signal) => adminJson(fetcher, '/jingles', undefined, signal),
+    refetchInterval: 5000,
+  });
 export const useSfxQuery = (adminFetch: AdminFetch, enabled: boolean) =>
   useImagingResource<SfxData>(imagingKeys.sfx(), '/sfx', adminFetch, enabled);
 export const useBedsQuery = (adminFetch: AdminFetch, enabled: boolean) =>

@@ -42,6 +42,8 @@ export interface Player {
   muted: boolean;
   // True when the idle cutoff, not the listener, tore playback down. Cleared on the next tune().
   idleStopped: boolean;
+  reconnects: number;
+  playingFormat: 'MP3' | 'Opus' | null;
 }
 
 export interface UsePlayerOptions {
@@ -69,6 +71,8 @@ export function usePlayer({ initialVolume = 1, opusEnabled = null }: UsePlayerOp
   const [status, setStatus] = useState<PlayerStatus>('idle');
   const [volume, setVolume] = useState(initialVolume);
   const [idleStopped, setIdleStopped] = useState(false);
+  const [reconnects, setReconnects] = useState(0);
+  const [format, setFormat] = useState<'MP3' | 'Opus' | null>(null);
   const preMuteVolume = useRef(initialVolume || 1);
 
   // play() resolves async and pausing before it settles rejects with AbortError. The latest
@@ -180,6 +184,7 @@ export function usePlayer({ initialVolume = 1, opusEnabled = null }: UsePlayerOp
         return;
       }
       const myGen = ++gen.current;
+      setReconnects(count => count + 1);
       audio.src = withStreamAuth(`${streamUrlRef.current}?t=${Date.now()}`);
       audio.volume = volumeRef.current;
       audio.muted = volumeRef.current === 0;
@@ -205,6 +210,8 @@ export function usePlayer({ initialVolume = 1, opusEnabled = null }: UsePlayerOp
     const onPlaying = () => {
       clearWatchdog();
       retryCount.current = 0;
+      const mount = (el.currentSrc || el.src).match(/\/stream\.(mp3|opus)(?:\?|$)/i)?.[1];
+      setFormat(mount === 'opus' ? 'Opus' : mount === 'mp3' ? 'MP3' : null);
       setStatus('playing');
     };
     // 'waiting' is a PLAYBACK event: the element ran out of decoded audio and has gone silent.
@@ -311,6 +318,7 @@ export function usePlayer({ initialVolume = 1, opusEnabled = null }: UsePlayerOp
     // A fresh tune-in is listener activity: restart the idle window, clear the idle prompt, reset backoff.
     lastActivityAt.current = Date.now();
     setIdleStopped(false);
+    setReconnects(0);
     retryCount.current = 0;
     el.src = withStreamAuth(`${streamUrl}?t=${Date.now()}`);
     el.volume = volume;
@@ -339,5 +347,6 @@ export function usePlayer({ initialVolume = 1, opusEnabled = null }: UsePlayerOp
     }
   };
 
-  return { audioRef, attachAudio, tunedIn, status, volume, setVolume, tune, stop, toggleMute, muted: volume === 0, idleStopped };
+  return { audioRef, attachAudio, tunedIn, status, volume, setVolume, tune, stop, toggleMute, muted: volume === 0, idleStopped,
+    reconnects, playingFormat: status === 'playing' ? format : null };
 }
