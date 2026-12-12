@@ -46,6 +46,8 @@ test('keyToCamelot returns null on missing / unknown input', () => {
   assert.equal(keyToCamelot('C', ''), null);
   assert.equal(keyToCamelot('H', 'major'), null);
   assert.equal(keyToCamelot('C', 'dorian'), null);
+  assert.equal(keyToCamelot('constructor', 'major'), null);
+  assert.equal(keyToCamelot('toString', 'major'), null);
 });
 
 test('energyToBucket buckets across the normalised range', () => {
@@ -89,6 +91,11 @@ test('mood map only carries genuine mood signal, not genre', () => {
   assert.equal(AUDIOMUSE_MOOD_MAP['rock'], undefined);
   assert.equal(AUDIOMUSE_MOOD_MAP['aggressive'], 'energetic');
   assert.equal(AUDIOMUSE_MOOD_MAP['chillout'], 'calm');
+});
+
+test('mapTrack treats an inherited object property as an unknown mood', () => {
+  const mapped = mapTrack({ mood_vector: 'constructor:0.9,chill:0.8' });
+  assert.deepEqual(mapped.moods, ['calm']);
 });
 
 test('mapTrack produces the full SUB/WAVE shape and dedupes moods', () => {

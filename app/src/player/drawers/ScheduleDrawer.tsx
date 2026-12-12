@@ -33,6 +33,7 @@ function fmtHour(hour: number, locale: StationLocale): string {
 }
 
 function fmtHourRange(start: number, end: number, locale: StationLocale): string {
+  if (start === 0 && end === 23) return 'All day';
   return `${fmtHour(start, locale)} – ${fmtHour((end + 1) % 24, locale)}`;
 }
 

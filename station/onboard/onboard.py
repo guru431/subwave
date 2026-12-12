@@ -469,10 +469,15 @@ def patch_persona(e: dict[str, str], persona_id: str, changes: dict,
                             e["SUBWAVE_ADMIN_PASS"])
     # границы проверяются до чтения состава: незачем ходить на станцию за
     # данными, которые всё равно не будут записаны
-    if "soul" in changes and len(changes["soul"]) > PERSONA_SOUL_MAX:
-        print(f"soul длиной {len(changes['soul'])} символов — предел "
-              f"{PERSONA_SOUL_MAX}, станция обрежет его молча", file=sys.stderr)
-        return 1
+    if "soul" in changes:
+        soul = changes["soul"]
+        if not isinstance(soul, str):
+            print("soul должен быть строкой", file=sys.stderr)
+            return 1
+        if len(soul) > PERSONA_SOUL_MAX:
+            print(f"soul длиной {len(soul)} символов — предел "
+                  f"{PERSONA_SOUL_MAX}, станция обрежет его молча", file=sys.stderr)
+            return 1
     if "frequency" in changes and changes["frequency"] not in PERSONA_FREQUENCIES:
         print(f"frequency={changes['frequency']!r} — допустимы: "
               + ", ".join(PERSONA_FREQUENCIES), file=sys.stderr)

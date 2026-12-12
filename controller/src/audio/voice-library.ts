@@ -11,7 +11,7 @@
 // hand, and a sidecar would carry no entry for a hand-dropped file. Durations
 // are memoised on size+mtime instead.
 
-import { readdir, stat, unlink, writeFile, mkdir } from 'node:fs/promises';
+import { readdir, stat, unlink, mkdir, mkdtemp, rename, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { config } from '../config.js';
 import { writeFileAtomic } from '../util/atomic-file.js';
@@ -186,14 +186,21 @@ export async function importVoice(
   const outPath = path.join(dir, file);
 
   if (await hasFfmpeg()) {
-    await transcodeAudio(buffer, {
-      outPath,
-      format: 'wav',
-      sampleRate: TARGET_SAMPLE_RATE,
-      channels: TARGET_CHANNELS,
-    });
+    const stagingDir = await mkdtemp(path.join(dir, '.import-'));
+    try {
+      const stagedPath = path.join(stagingDir, file);
+      await transcodeAudio(buffer, {
+        outPath: stagedPath,
+        format: 'wav',
+        sampleRate: TARGET_SAMPLE_RATE,
+        channels: TARGET_CHANNELS,
+      });
+      await rename(stagedPath, outPath);
+    } finally {
+      await rm(stagingDir, { recursive: true, force: true }).catch(() => {});
+    }
   } else if (extOf(originalName) === 'wav') {
-    await writeFile(outPath, buffer);
+    await writeFileAtomic(outPath, buffer);
   } else {
     throw new Error(
       'ffmpeg is not installed on this host, so only .wav uploads can be accepted'

@@ -60,7 +60,7 @@ export function openUrl(url: string): boolean {
 export function parseEnvFile(path: string): Record<string, string> {
   if (!existsSync(path)) return {};
   const out: Record<string, string> = {};
-  for (const line of readFileSync(path, 'utf8').split('\n')) {
+  for (const line of readFileSync(path, 'utf8').split(/\r?\n/)) {
     const m = line.match(/^([A-Z_][A-Z0-9_]*)\s*=\s*(.*)$/);
     if (!m) continue;
     let v = m[2] ?? '';
@@ -102,7 +102,7 @@ export function writeEnvFile(
 ): void {
   const templateSource = existsSync(path) ? path : opts.templateFallback;
   const lines = templateSource && existsSync(templateSource)
-    ? readFileSync(templateSource, 'utf8').split('\n')
+    ? readFileSync(templateSource, 'utf8').split(/\r?\n/)
     : [];
 
   const seen = new Set<string>();

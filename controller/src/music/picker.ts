@@ -81,23 +81,34 @@ const CACHE_TTL_MS = 30 * 60 * 1000;
 // Shorter TTL for an EMPTY result, so a transient blank clears quickly.
 const EMPTY_CACHE_TTL_MS = 5 * 60 * 1000;
 const cache = new Map();
+const pending = new Map<string, Promise<unknown>>();
 let cacheGeneration = 0;
-async function memo(key, ttl, fn) {
+async function memo<T>(key: string, ttl: number, fn: () => Promise<T>): Promise<T> {
   const hit = cache.get(key);
   if (hit && Date.now() < hit.until) return hit.val;
+  const inflight = pending.get(key);
+  if (inflight) return inflight as Promise<T>;
+
   const generation = cacheGeneration;
-  const val = await fn();
-  const isEmpty = Array.isArray(val) ? val.length === 0 : val == null;
-  if (generation === cacheGeneration) {
-    cache.set(key, { val, until: Date.now() + (isEmpty ? Math.min(EMPTY_CACHE_TTL_MS, ttl) : ttl) });
+  const request = fn();
+  pending.set(key, request);
+  try {
+    const val = await request;
+    const isEmpty = Array.isArray(val) ? val.length === 0 : val == null;
+    if (generation === cacheGeneration) {
+      cache.set(key, { val, until: Date.now() + (isEmpty ? Math.min(EMPTY_CACHE_TTL_MS, ttl) : ttl) });
+    }
+    return val;
+  } finally {
+    if (pending.get(key) === request) pending.delete(key);
   }
-  return val;
 }
 
 // Must be called when the Navidrome creds change: entries hold old server ids.
 export function clearPoolCache() {
   cacheGeneration++;
   cache.clear();
+  pending.clear();
   offered.clear();
 }
 

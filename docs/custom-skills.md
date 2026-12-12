@@ -425,6 +425,7 @@ identical footing. It's read-mostly (no settings writes, no secrets):
 
 | call | what it does |
 |---|---|
+| `services.signal` | `AbortSignal` for the current tool call. Pass it to any direct `fetch` |
 | `services.searchWeb(query, opts?)` | web search via the configured provider (DuckDuckGo / Tavily / Brave / SearXNG) |
 | `services.searchReady()` | `true` when a search provider is usable |
 | `services.nowPlaying()` | the track on air — `{ artist, title, album, year, id }` or `null` |
@@ -435,10 +436,10 @@ identical footing. It's read-mostly (no settings writes, no secrets):
 | `services.recall.seen(key)` / `.remember(key)` | durable, cross-restart dedup ledger |
 | `services.log(msg)` | append a line to the station event log |
 
-Every skill's `tool.mjs` is **timeout-guarded (8 s)** and any throw degrades
-cleanly to "no data" — a slow or broken skill can never hang the between-track
-tick. This applies to the seeded built-ins too (their network calls — search,
-RSS, on-this-day — must finish within 8 s or that tick simply yields no segment).
+Each tool call has an 8-second deadline. Errors and timeouts give the between-track
+tick no data, and the station's network services cancel requests at the deadline.
+If custom code ignores the signal, the controller waits for the old call to
+settle before invoking that tool again.
 With no `tool.mjs`, the skill is pure generation: the DJ writes from the brief
 alone.
 

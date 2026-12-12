@@ -32,8 +32,9 @@ const BRAVE_ENDPOINT = 'https://api.search.brave.com/res/v1/web/search';
 
 type SearchResult = { title: string; content: string };
 type SearchResponse = { answer: string; results: SearchResult[] };
+type Recency = 'day' | 'week' | 'month';
 
-// 30-min TTL cache keyed by `${provider}:${query}`. Same shape as music/picker.js
+// 30-min TTL cache keyed by provider, supported recency and query. Same shape as music/picker.js
 // — Map + { val, at }, no LRU eviction (search queries are bounded by the
 // artists actually on rotation, so the Map stays small).
 const CACHE_TTL_MS = 30 * 60 * 1000;
@@ -51,7 +52,11 @@ async function memo(
   return val;
 }
 
-export async function tavilySearch(query: string): Promise<SearchResponse> {
+export async function tavilySearch(
+  query: string,
+  recency?: Recency,
+  signal?: AbortSignal,
+): Promise<SearchResponse> {
   const apiKey = settings.get().search?.apiKey || process.env.SEARCH_API_KEY || config.search.apiKey;
   const res = await fetchWithTimeout(TAVILY_ENDPOINT, {
     method: 'POST',
@@ -63,10 +68,12 @@ export async function tavilySearch(query: string): Promise<SearchResponse> {
       query,
       search_depth: 'basic',
       topic: 'general',
+      time_range: recency,
       include_answer: true,
       max_results: 5,
     }),
     timeoutMs: 30_000,
+    signal,
   });
   if (!res.ok) throw new Error(`Tavily HTTP ${res.status}`);
   const data: any = await res.json();
@@ -97,7 +104,7 @@ export async function tavilySearch(query: string): Promise<SearchResponse> {
 // undici's ~300s default. memo() only caches AFTER the call resolves, so
 // concurrent duplicate queries each open their own socket rather than sharing
 // one.
-export async function duckduckgoSearch(query: string): Promise<SearchResponse> {
+export async function duckduckgoSearch(query: string, signal?: AbortSignal): Promise<SearchResponse> {
   const url = new URL(DDG_ENDPOINT);
   url.searchParams.set('q', query);
   url.searchParams.set('format', 'json');
@@ -109,6 +116,7 @@ export async function duckduckgoSearch(query: string): Promise<SearchResponse> {
       'User-Agent': 'SUB-WAVE radio controller (https://github.com/perminder-klair/subwave)',
     },
     timeoutMs: 30_000,
+    signal,
   });
   if (!res.ok) throw new Error(`DuckDuckGo HTTP ${res.status}`);
   const data: any = await res.json();
@@ -145,7 +153,8 @@ export async function duckduckgoSearch(query: string): Promise<SearchResponse> {
 // passes 'week' to bias toward fresh content).
 export async function searxngSearch(
   query: string,
-  recency?: 'day' | 'week' | 'month',
+  recency?: Recency,
+  signal?: AbortSignal,
 ): Promise<SearchResponse> {
   const baseUrl = (settings.get().search?.baseUrl || '').trim();
   if (!baseUrl) throw new Error('SearXNG baseUrl not configured');
@@ -162,6 +171,7 @@ export async function searxngSearch(
       'User-Agent': 'SUB-WAVE radio controller (https://github.com/perminder-klair/subwave)',
     },
     timeoutMs: 30_000,
+    signal,
   });
   if (!res.ok) throw new Error(`SearXNG HTTP ${res.status}`);
   const data = await res.json();
@@ -179,7 +189,7 @@ export async function searxngSearch(
 export function buildSearxngUrl(opts: {
   baseUrl: string;
   query: string;
-  recency?: 'day' | 'week' | 'month';
+  recency?: Recency;
   engines?: string;
 }): URL {
   const url = new URL('/search', opts.baseUrl);
@@ -230,7 +240,8 @@ export function parseSearxngResponse(data: unknown): SearchResponse {
 // text instead of <strong>-highlighted HTML.
 export async function braveSearch(
   query: string,
-  recency?: 'day' | 'week' | 'month',
+  recency?: Recency,
+  signal?: AbortSignal,
 ): Promise<SearchResponse> {
   const apiKey = settings.get().search?.apiKey || process.env.SEARCH_API_KEY || config.search.apiKey;
   if (!apiKey) throw new Error('Brave Search API key not configured');
@@ -249,6 +260,7 @@ export async function braveSearch(
       'X-Subscription-Token': apiKey,
     },
     timeoutMs: 30_000,
+    signal,
   });
   if (!res.ok) throw new Error(`Brave Search HTTP ${res.status}`);
   const data = await res.json();
@@ -318,16 +330,16 @@ export function parseBraveResponse(data: unknown): SearchResponse {
 // recency hints don't share results.
 export async function searchWeb(
   query: string,
-  opts?: { recency?: 'day' | 'week' | 'month' },
+  { recency, signal }: { recency?: Recency; signal?: AbortSignal } = {},
 ): Promise<SearchResponse> {
   const provider = settings.get().search?.provider || 'duckduckgo';
-  const recency = opts?.recency;
-  const key = `${provider}:${recency || ''}:${query.toLowerCase()}`;
+  const key = `${provider}:${provider === 'duckduckgo' ? '' : recency ?? ''}:${query.toLowerCase()}`;
+  signal?.throwIfAborted();
   return memo(key, CACHE_TTL_MS, () => {
-    if (provider === 'searxng') return searxngSearch(query, recency);
-    if (provider === 'tavily') return tavilySearch(query);
-    if (provider === 'brave') return braveSearch(query, recency);
-    return duckduckgoSearch(query);
+    if (provider === 'searxng') return searxngSearch(query, recency, signal);
+    if (provider === 'tavily') return tavilySearch(query, recency, signal);
+    if (provider === 'brave') return braveSearch(query, recency, signal);
+    return duckduckgoSearch(query, signal);
   });
 }
 

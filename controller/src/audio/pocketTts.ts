@@ -112,6 +112,7 @@ export class PocketTtsWorker {
 
   handleMessage(msg: any) {
     if (msg.ready) {
+      if (!this.proc || !this.readyResolve) return;
       this.ready = true;
       if (typeof msg.voice_cloning === 'boolean') {
         localCloning = msg.voice_cloning;
@@ -123,7 +124,8 @@ export class PocketTtsWorker {
         }
       }
       if (this.readyTimer) clearTimeout(this.readyTimer);
-      this.readyResolve?.();
+      this.readyResolve();
+      this.readyResolve = this.readyReject = null;
       return;
     }
     if (msg.fatal) {
@@ -140,9 +142,17 @@ export class PocketTtsWorker {
   }
 
   failReady(err: Error) {
-    if (this.ready) return;
+    if (!this.readyReject) return;
     if (this.readyTimer) clearTimeout(this.readyTimer);
-    this.readyReject?.(err);
+    this.readyReject(err);
+    this.readyResolve = this.readyReject = null;
+    this.reap();
+  }
+
+  reap() {
+    const proc = this.proc;
+    this.proc = null;
+    if (proc && proc.exitCode === null && proc.signalCode === null) proc.kill('SIGTERM');
   }
 
   onExit(code: number | null, signal: NodeJS.Signals | null) {
@@ -208,7 +218,7 @@ async function ensureWorker(): Promise<PocketTtsWorker> {
 export function stop(): void {
   const w = worker;
   worker = null;
-  w?.proc?.kill('SIGTERM');
+  w?.reap();
 }
 
 const WAV_RE = /^[A-Za-z0-9_.-]{1,80}\.wav$/i;

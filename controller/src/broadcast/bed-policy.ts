@@ -24,7 +24,7 @@ export const BED_HEAD_SEC = 2.5;
 export const BED_TAIL_SEC = 3.0;
 
 // How long the DJ may talk over the start of `track`. Three-state `vocalRanges`:
-//   non-empty → earliest startMs is the vocal onset
+//   non-empty → earliest valid startMs is the vocal onset, or null if none
 //   []        → instrumental, nothing to trample: Infinity, never bed
 //   null      → not computed: caller falls back to the threshold
 // Never introMs: it only equals the onset when Demucs ran in the same pass, and
@@ -36,8 +36,12 @@ export function rampBudgetMs(
   const ranges = track.vocalRanges;
   if (ranges == null) return null;              // not computed → unknown
   if (ranges.length === 0) return Infinity;     // instrumental → never bed
-  const onset = Math.min(...ranges.map(r => (typeof r?.startMs === 'number' ? r.startMs : NaN)));
-  return Number.isFinite(onset) && onset >= 0 ? onset : null;
+  let onset = Infinity;
+  for (const range of ranges) {
+    const start = range?.startMs;
+    if (Number.isFinite(start) && start >= 0) onset = Math.min(onset, start);
+  }
+  return Number.isFinite(onset) ? onset : null;
 }
 
 // `voiceMs` is the rendered clip plus lead-in/tail padding (queue.speechDurationMs).

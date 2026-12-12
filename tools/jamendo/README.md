@@ -49,6 +49,7 @@ Options (CLI flags override env):
 | `--concurrency <n>` | `4` | Parallel downloads. |
 
 `JAMENDO_CLIENT_ID` can also be passed as `--client-id xxxx`.
+Use `--option=value` when a value begins with `--`.
 
 ### Examples
 

@@ -35,26 +35,38 @@ function slugFromCcUrl(url) {
 }
 
 function parseArgs(argv) {
-  const out = {};
+  const options = new Set(['client-id', 'out', 'limit', 'licenses', 'tags', 'fuzzytags', 'order', 'concurrency']);
+  const out = Object.create(null);
   for (let i = 0; i < argv.length; i++) {
-    const a = argv[i];
-    if (a.startsWith('--')) {
-      const key = a.slice(2);
-      const next = argv[i + 1];
-      if (next === undefined || next.startsWith('--')) {
-        out[key] = true; // boolean flag
-      } else {
-        out[key] = next;
-        i++;
-      }
+    const arg = argv[i];
+    if (!arg.startsWith('--')) throw new Error(`Unexpected argument: ${arg}`);
+    const equals = arg.indexOf('=');
+    const key = arg.slice(2, equals < 0 ? undefined : equals);
+    if (!options.has(key)) throw new Error(`Unknown option: --${key}`);
+    if (Object.hasOwn(out, key)) throw new Error(`Duplicate option: --${key}`);
+    if (equals >= 0) {
+      out[key] = arg.slice(equals + 1);
+      continue;
     }
+    const value = argv[i + 1];
+    if (value === undefined || value.startsWith('--')) {
+      throw new Error(`--${key} requires a value (use --${key}=value if it starts with --)`);
+    }
+    out[key] = value;
+    i++;
   }
   return out;
 }
 
-const args = parseArgs(process.argv.slice(2));
+let args;
+try {
+  args = parseArgs(process.argv.slice(2));
+} catch (error) {
+  console.error(error.message);
+  process.exit(1);
+}
 
-const clientId = process.env.JAMENDO_CLIENT_ID || args['client-id'];
+const clientId = args['client-id'] || process.env.JAMENDO_CLIENT_ID;
 if (!clientId) {
   console.error(
     'Missing Jamendo client_id.\n' +
@@ -67,7 +79,7 @@ if (!clientId) {
 function positiveIntegerArg(name, fallback) {
   const raw = args[name];
   const value = raw === undefined ? fallback : Number(raw);
-  if (typeof raw === 'boolean' || !Number.isSafeInteger(value) || value < 1) {
+  if (!Number.isSafeInteger(value) || value < 1) {
     throw new Error(`--${name} must be a positive integer`);
   }
   return value;
@@ -244,6 +256,10 @@ function existingTrackId(file) {
   }
 }
 
+// Workers choose their destination before fetching and can run concurrently.
+const reservedPaths = new Set();
+const pathKey = file => process.platform === 'linux' ? file : file.toLowerCase();
+
 async function downloadTrack(track) {
   const artist = safe(track.artist_name, 'Unknown Artist');
   const album = safe(track.album_name, 'Singles');
@@ -252,19 +268,37 @@ async function downloadTrack(track) {
   const prefix = Number.isFinite(pos) && pos > 0 ? String(pos).padStart(2, '0') + ' - ' : '';
 
   const dir = join(config.out, artist, album);
-  // Different tracks can sanitise to the same Artist/Album/NN-Title path; append
-  // the Jamendo id on a genuine collision so neither track is silently dropped.
-  let file = join(dir, prefix + title + '.mp3');
-  if (existsSync(file) && String(existingTrackId(file)) !== String(track.id)) {
-    file = join(dir, prefix + title + ' [' + track.id + '].mp3');
+  // An existing name can itself include an ID or a counter in the title.
+  const stem = join(dir, prefix + title);
+  const id = String(track.id);
+  let file = stem + '.mp3';
+  for (let suffix = 0; ; suffix++) {
+    if (!reservedPaths.has(pathKey(file))) {
+      if (!existsSync(file)) break;
+      if (existingTrackId(file) === id) return { file, skipped: true };
+    }
+    file = suffix === 0 ? `${stem} [${id}].mp3` : `${stem} [${id}]-${suffix}.mp3`;
   }
-  if (existsSync(file)) return { file, skipped: true };
-
-  await mkdir(dir, { recursive: true });
-
-  const audio = await fetchWithRetry(track.audiodownload, { binary: true });
+  const reservation = pathKey(file);
+  reservedPaths.add(reservation);
   const part = file + '.part';
 
+  try {
+    await mkdir(dir, { recursive: true });
+    const audio = await fetchWithRetry(track.audiodownload, { binary: true });
+    await writeTaggedTrack(track, { artist, album, title, pos, audio, part });
+    await rename(part, file);
+    return { file, skipped: false };
+  } finally {
+    try {
+      await rm(part, { force: true });
+    } finally {
+      reservedPaths.delete(reservation);
+    }
+  }
+}
+
+async function writeTaggedTrack(track, { artist, album, title, pos, audio, part }) {
   // musicinfo.tags holds genres / instruments / vibes (include=musicinfo).
   // Flatten into a TXXX frame so the tagger has signal before its own pass.
   const mi = track.musicinfo?.tags || {};
@@ -293,15 +327,9 @@ async function downloadTrack(track) {
 
   // Publish only after the identity tag is written, so a failed write cannot
   // turn the next resume into a collision or an untagged-file skip.
-  try {
-    await writeFile(part, audio);
-    const result = NodeID3.write(tags, part); // synchronous, returns true/Error
-    if (result !== true) throw result instanceof Error ? result : new Error('ID3 write failed');
-    await rename(part, file);
-    return { file, skipped: false };
-  } finally {
-    await rm(part, { force: true });
-  }
+  await writeFile(part, audio);
+  const result = NodeID3.write(tags, part); // synchronous, returns true/Error
+  if (result !== true) throw result instanceof Error ? result : new Error('ID3 write failed');
 }
 
 async function runPool(items, worker, concurrency) {
@@ -382,8 +410,10 @@ async function main() {
     }
 
     // Keep only redistributable, downloadable tracks we don't already have.
+    const eligibleIds = new Set();
     const eligible = results.filter((t) => {
-      if (seen.has(String(t.id))) return false;
+      const id = String(t.id);
+      if (seen.has(id) || eligibleIds.has(id)) return false;
       if (!t.audiodownload || t.audiodownload_allowed !== true) {
         rejected++;
         return false;
@@ -393,6 +423,7 @@ async function main() {
         rejected++;
         return false;
       }
+      eligibleIds.add(id);
       return true;
     });
 

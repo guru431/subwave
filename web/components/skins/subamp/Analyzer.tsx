@@ -46,19 +46,15 @@ export default function Analyzer({
     if (!canvas || !ctx) return;
 
     let raf = 0;
-    let frame = 0;
-    let colors = themeColors();
-    const vals = new Float32Array(BARS);
-    const caps = new Float32Array(BARS);
 
-    // Lite mode: one static baseline frame, no rAF loop. requestAnimationFrame
-    // still schedules once so the canvas has laid out (clientWidth > 0).
+    // Lite mode paints a static baseline on layout and palette changes.
     if (lite) {
       const drawStill = () => {
         const dpr = window.devicePixelRatio || 1;
         const w = canvas.clientWidth;
         const h = canvas.clientHeight;
-        if (w === 0 || h === 0) { raf = requestAnimationFrame(drawStill); return; }
+        if (w === 0 || h === 0) return;
+        const colors = themeColors();
         canvas.width = w * dpr;
         canvas.height = h * dpr;
         ctx.clearRect(0, 0, canvas.width, canvas.height);
@@ -72,10 +68,32 @@ export default function Analyzer({
           ctx.fillRect(x, canvas.height - 2 * dpr - Math.max(1, 0.03 * canvas.height), barW, 2 * dpr);
         }
       };
-      raf = requestAnimationFrame(drawStill);
-      return () => cancelAnimationFrame(raf);
+      const redraw = () => {
+        cancelAnimationFrame(raf);
+        raf = requestAnimationFrame(drawStill);
+      };
+      const palette = new MutationObserver(redraw);
+      palette.observe(document.documentElement, {
+        attributes: true,
+        attributeFilter: ['style', 'data-theme'],
+      });
+      const size = new ResizeObserver(redraw);
+      size.observe(canvas);
+      const scheme = window.matchMedia('(prefers-color-scheme: dark)');
+      scheme.addEventListener('change', redraw);
+      redraw();
+      return () => {
+        palette.disconnect();
+        size.disconnect();
+        scheme.removeEventListener('change', redraw);
+        cancelAnimationFrame(raf);
+      };
     }
 
+    let frame = 0;
+    let colors = themeColors();
+    const vals = new Float32Array(BARS);
+    const caps = new Float32Array(BARS);
     const draw = () => {
       const dpr = window.devicePixelRatio || 1;
       const w = canvas.clientWidth;

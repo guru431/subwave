@@ -17,16 +17,20 @@ export function LikesSection({ data, form, setForm, busy, saveSettings, fieldErr
   const set = (patch: Partial<LikesForm>) =>
     setForm(f => ({ ...f, likes: { ...f.likes, ...patch } }));
 
+  const maxTracks = lk.maxTracks.trim() ? Number(lk.maxTracks) : NaN;
+  const windowDays = lk.windowDays.trim() ? Number(lk.windowDays) : NaN;
+  const validMaxTracks = Number.isFinite(maxTracks);
+  const validWindowDays = Number.isFinite(windowDays);
+
   const save = () => {
-    const maxTracks = parseInt(lk.maxTracks, 10);
-    const windowDays = parseInt(lk.windowDays, 10);
+    if (!validMaxTracks || !validWindowDays) return;
     saveSettings({
       likes: {
         enabled: lk.enabled,
         starInNavidrome: lk.starInNavidrome,
         influenceDj: lk.influenceDj,
-        ...(Number.isFinite(maxTracks) ? { maxTracks } : {}),
-        ...(Number.isFinite(windowDays) ? { windowDays } : {}),
+        maxTracks,
+        windowDays,
       },
     });
   };
@@ -114,8 +118,12 @@ export function LikesSection({ data, form, setForm, busy, saveSettings, fieldErr
           </div>
 
           <div className="field">
-            <Label>Tracks included</Label>
+            <div className="flex items-center gap-2">
+              <Label htmlFor="likes-max-tracks">Tracks included</Label>
+              {lk.maxTracks !== String(saved.maxTracks ?? 10) && <Pill tone="accent" dot>unsaved</Pill>}
+            </div>
             <Input
+              id="likes-max-tracks"
               type="number"
               min={1}
               max={25}
@@ -127,8 +135,12 @@ export function LikesSection({ data, form, setForm, busy, saveSettings, fieldErr
           </div>
 
           <div className="field">
-            <Label>Time window (days)</Label>
+            <div className="flex items-center gap-2">
+              <Label htmlFor="likes-window-days">Time window (days)</Label>
+              {lk.windowDays !== String(saved.windowDays ?? 30) && <Pill tone="accent" dot>unsaved</Pill>}
+            </div>
             <Input
+              id="likes-window-days"
               type="number"
               min={0}
               max={365}
@@ -149,7 +161,11 @@ export function LikesSection({ data, form, setForm, busy, saveSettings, fieldErr
         busy={busy}
         onSave={save}
         saveLabel="Save likes"
-        errors={fieldErrors}
+        errors={{
+          ...fieldErrors,
+          ...(!validMaxTracks && { 'likes.maxTracks': 'Enter the number of tracks to include.' }),
+          ...(!validWindowDays && { 'likes.windowDays': 'Enter a time window in days.' }),
+        }}
         ownedKeys={['likes']}
       />
     </>

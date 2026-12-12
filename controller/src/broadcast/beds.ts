@@ -6,7 +6,8 @@
 // deletion. Generation uses the ElevenLabs Music API, not the sfx sound path,
 // because a bed needs >=30s of instrumental music.
 
-import { readFile, writeFile, unlink, mkdir, stat, copyFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { readFile, writeFile, unlink, mkdir, stat, copyFile, rename } from 'node:fs/promises';
 import { STATE_DIR, SOUNDS_DIR } from '../config.js';
 import { BED_MIN_SEC } from '../schemas/imaging.js';
 import { transcodeAudio, hasFfmpeg, extOf, isAcceptedAudio, probeDurationSec } from '../audio/audio-import.js';
@@ -22,6 +23,26 @@ export const MIN_DURATION_SEC = BED_MIN_SEC;
 
 const DIR = `${STATE_DIR}/beds`;
 const META = `${STATE_DIR}/beds.json`;
+
+// Rendering can run concurrently. Serialize just the file and sidecar changes
+// so two saves cannot replace the same bed or lose each other's entries.
+let mutations: Promise<unknown> = Promise.resolve();
+function mutate<T>(operation: () => Promise<T>): Promise<T> {
+  const next = mutations.then(operation, operation);
+  mutations = next;
+  return next;
+}
+
+type NewBed = {
+  name: string;
+  description: string;
+  durationSec: number;
+  file: string;
+  source: 'upload' | 'generated';
+  builtin: false;
+  createdAt: string;
+  prompt?: string;
+};
 
 // sounds/bed.mp3 is a 71s ambient loop baked into both images.
 const DEFAULT_BEDS = [
@@ -50,6 +71,23 @@ async function saveMeta(meta: any) {
 
 async function statOrNull(p: string) {
   try { return await stat(p); } catch { return null; }
+}
+
+function publishBed(staged: string, bed: NewBed): Promise<NewBed> {
+  return mutate(async () => {
+    const meta = await loadMeta();
+    if (meta.items[bed.name]) throw new Error(`a bed named "${bed.name}" already exists`);
+    const path = `${DIR}/${bed.file}`;
+    await rename(staged, path);
+    try {
+      meta.items[bed.name] = bed;
+      await saveMeta(meta);
+    } catch (err) {
+      await unlink(path).catch(() => {});
+      throw err;
+    }
+    return bed;
+  });
 }
 
 // The listed beds, with file existence verified.
@@ -121,38 +159,33 @@ export async function importAudio(
   const meta = await loadMeta();
   if (meta.items[slug]) throw new Error(`a bed named "${slug}" already exists`);
 
-  let file: string;
-  if (await hasFfmpeg()) {
-    file = `${slug}.mp3`;
-    await transcodeAudio(buffer, { outPath: `${DIR}/${file}`, format: 'mp3' });
-  } else {
-    file = `${slug}.${extOf(originalName) || 'mp3'}`;
-    await writeFile(`${DIR}/${file}`, buffer);
-  }
+  const transcode = await hasFfmpeg();
+  const file = `${slug}.${transcode ? 'mp3' : extOf(originalName) || 'mp3'}`;
+  const staged = `${DIR}/.${randomUUID()}.${file}`;
+  try {
+    if (transcode) await transcodeAudio(buffer, { outPath: staged, format: 'mp3' });
+    else await writeFile(staged, buffer);
 
-  // Unlike sfx, an unmeasurable duration is rejected: pickBed skips beds with no
-  // measured length, so it would sit in the library and never air.
-  const measured = await probeDurationSec(`${DIR}/${file}`);
-  if (measured == null) {
-    await unlink(`${DIR}/${file}`).catch(() => {});
-    throw new Error('could not measure the length of that file — a bed needs a known duration to be trimmed to a link');
+    // Unlike sfx, a bed needs a measured length long enough for a link.
+    const measured = await probeDurationSec(staged);
+    if (measured == null) {
+      throw new Error('could not measure the length of that file — a bed needs a known duration to be trimmed to a link');
+    }
+    if (measured < MIN_DURATION_SEC) {
+      throw new Error(`"${originalName || slug}" is ${Math.round(measured)}s — beds must be at least ${MIN_DURATION_SEC}s so they outlast the DJ's script`);
+    }
+    return await publishBed(staged, {
+      name: slug,
+      description: (description || '').trim(),
+      durationSec: measured,
+      file,
+      source: 'upload',
+      builtin: false,
+      createdAt: new Date().toISOString(),
+    });
+  } finally {
+    await unlink(staged).catch(() => {});
   }
-  if (measured < MIN_DURATION_SEC) {
-    await unlink(`${DIR}/${file}`).catch(() => {});
-    throw new Error(`"${originalName || slug}" is ${Math.round(measured)}s — beds must be at least ${MIN_DURATION_SEC}s so they outlast the DJ's script`);
-  }
-
-  meta.items[slug] = {
-    name: slug,
-    description: (description || '').trim(),
-    durationSec: measured,
-    file,
-    source: 'upload',
-    builtin: false,
-    createdAt: new Date().toISOString(),
-  };
-  await saveMeta(meta);
-  return meta.items[slug];
 }
 
 // Generate an instrumental bed from a prompt (ElevenLabs Music API,
@@ -179,47 +212,54 @@ export async function create(
   );
 
   const file = `${slug}.mp3`;
-  await generateBed(prompt.trim(), { durationSec: wantSec, outPath: `${DIR}/${file}` });
+  const staged = `${DIR}/.${randomUUID()}.${file}`;
+  try {
+    await generateBed(prompt.trim(), { durationSec: wantSec, outPath: staged });
 
-  // Same gate as importAudio: the probe is the truth, not the requested length.
-  const measured = await probeDurationSec(`${DIR}/${file}`);
-  if (measured == null || measured < MIN_DURATION_SEC) {
-    await unlink(`${DIR}/${file}`).catch(() => {});
-    throw new Error(measured == null
-      ? 'could not measure the generated bed — is ffprobe installed?'
-      : `the generated bed came back only ${Math.round(measured)}s — beds must be at least ${MIN_DURATION_SEC}s`);
+    // Same gate as importAudio: the probe decides the actual length.
+    const measured = await probeDurationSec(staged);
+    if (measured == null || measured < MIN_DURATION_SEC) {
+      throw new Error(measured == null
+        ? 'could not measure the generated bed — is ffprobe installed?'
+        : `the generated bed came back only ${Math.round(measured)}s — beds must be at least ${MIN_DURATION_SEC}s`);
+    }
+    return await publishBed(staged, {
+      name: slug,
+      description: (description || '').trim(),
+      prompt: prompt.trim(),
+      durationSec: measured,
+      file,
+      source: 'generated',
+      builtin: false,
+      createdAt: new Date().toISOString(),
+    });
+  } finally {
+    await unlink(staged).catch(() => {});
   }
-
-  meta.items[slug] = {
-    name: slug,
-    description: (description || '').trim(),
-    prompt: prompt.trim(),
-    durationSec: measured,
-    file,
-    source: 'generated',
-    builtin: false,
-    createdAt: new Date().toISOString(),
-  };
-  await saveMeta(meta);
-  return meta.items[slug];
 }
 
 // The bundled default is protected and refuses deletion.
-export async function remove(name: string) {
-  const meta = await loadMeta();
-  const info = meta.items[name];
-  if (!info) throw new Error(`unknown bed: ${name}`);
-  if (info.builtin) throw new Error('cannot delete the built-in bed');
+export function remove(name: string) {
+  return mutate(async () => {
+    const meta = await loadMeta();
+    const info = meta.items[name];
+    if (!info) throw new Error(`unknown bed: ${name}`);
+    if (info.builtin) throw new Error('cannot delete the built-in bed');
 
-  try { await unlink(`${DIR}/${info.file}`); } catch {}
-  delete meta.items[name];
-  await saveMeta(meta);
-  return { ok: true };
+    try { await unlink(`${DIR}/${info.file}`); } catch {}
+    delete meta.items[name];
+    await saveMeta(meta);
+    return { ok: true };
+  });
 }
 
 // Called from server startup. Idempotent; an item that exists but isn't flagged
 // builtin is upgraded in place rather than re-copied.
-export async function ensureDefaults() {
+export function ensureDefaults() {
+  return mutate(installDefaults);
+}
+
+async function installDefaults() {
   await mkdir(DIR, { recursive: true });
   const meta = await loadMeta();
   let changed = 0;

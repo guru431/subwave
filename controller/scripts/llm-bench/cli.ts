@@ -81,7 +81,11 @@ async function main() {
     && (!kindFilter || kindFilter.has(s.group) || kindFilter.has(s.kind)));
   if (!specs.length) usage('no kinds match the --kinds/--modes filter');
 
-  const iterations = Math.max(1, parseInt(args.iterations || '3', 10) || 3);
+  const iterationArg = args.iterations ?? '3';
+  const iterations = Number(iterationArg);
+  if (!/^\d+$/.test(iterationArg) || !Number.isSafeInteger(iterations) || iterations < 1) {
+    usage('--iterations must be a positive integer');
+  }
   const here = dirname(fileURLToPath(import.meta.url));
   const outPath = args.out
     ? resolve(args.out)

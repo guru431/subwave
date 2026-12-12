@@ -11,7 +11,7 @@ import { ChevronsUpDown, Plus, RadioTower } from 'lucide-react';
 import { adminJson, type AdminFetch } from '../../lib/admin-query';
 import { notify, errorMessage } from '../../lib/notify';
 import { useStationSwitchPoll } from '../../hooks/useStationSwitch';
-import { Pill } from './ui';
+import { Btn, Pill } from './ui';
 import { EmptyState } from '../ui/empty-state';
 import { V3AlertDialog } from '../ui/alert-dialog';
 import {
@@ -36,7 +36,7 @@ export default function StationSwitcher({
   const data = stationsQuery.data ?? null;
   const [confirmLive, setConfirmLive] = useState<StationRow | null>(null);
   const [switching, setSwitching] = useState<string | null>(null);
-  useStationSwitchPoll(switching);
+  const switchTimedOut = useStationSwitchPoll(switching);
 
   const activate = async (id: string) => {
     try {
@@ -118,9 +118,12 @@ export default function StationSwitcher({
       {switching ? (
         <div className="fixed inset-0 z-[100] flex items-center justify-center bg-background/95 backdrop-blur-sm">
           <EmptyState
-            icon={<RadioTower className="animate-pulse" />}
-            title="Switching stations…"
-            description="The mixer and controller are restarting against the new station. Listeners reconnect automatically — this page reloads on its own once the switch completes."
+            icon={<RadioTower className={switchTimedOut ? undefined : 'animate-pulse'} />}
+            title={switchTimedOut ? 'Station switch timed out' : 'Switching stations…'}
+            description={switchTimedOut
+              ? 'The controller did not confirm the switch. Reload to check which station is live.'
+              : 'The mixer and controller are restarting against the new station. Listeners reconnect automatically — this page reloads on its own once the switch completes.'}
+            action={switchTimedOut ? <Btn onClick={() => window.location.reload()}>Reload page</Btn> : null}
           />
         </div>
       ) : null}

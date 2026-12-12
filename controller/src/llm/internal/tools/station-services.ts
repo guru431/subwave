@@ -22,6 +22,8 @@ import { fetchHeadlines, hashHeadline } from '../../../skills/feed.js';
 import { getArtist, getAlbum, searchArtists } from '../../../music/subsonic.js';
 
 export interface StationServices {
+  // Execution deadline. Custom tools can pass this to their own fetch calls.
+  signal?: AbortSignal;
   // Web search via the operator's configured provider (DuckDuckGo / Tavily /
   // SearXNG). `searchReady()` is false when no provider is usable.
   searchWeb: typeof searchWeb;
@@ -46,12 +48,10 @@ export interface StationServices {
 
 let cached: StationServices | null = null;
 
-// Build (once) the services facade. The wrappers are stateless — `nowPlaying`,
-// `recentPlays` etc. read live from the queue each call — so a single cached
-// instance is safe to reuse across ticks.
-export function buildStationServices(): StationServices {
-  if (cached) return cached;
-  cached = {
+// Reuse the read facade, binding network calls to the current tool's deadline
+// when executing a tool. Readiness checks use the facade without a deadline.
+export function buildStationServices(signal?: AbortSignal): StationServices {
+  cached ??= {
     searchWeb,
     searchReady,
     nowPlaying: () => queue.current?.track ?? null,
@@ -63,5 +63,18 @@ export function buildStationServices(): StationServices {
     recall: { seen: (key: string) => curiositySeen(key), remember: (key: string) => recordCuriosity(key) },
     log: (msg: string) => queue.log('scheduler', `[skill] ${msg}`),
   };
-  return cached;
+  if (!signal) return cached;
+
+  return {
+    ...cached,
+    signal,
+    searchWeb: (query, opts) => searchWeb(query, { ...opts, signal }),
+    library: {
+      getArtist: (id) => getArtist(id, signal),
+      getAlbum: (id, opts) => getAlbum(id, { ...opts, signal }),
+      searchArtists: (query, opts) => searchArtists(query, { ...opts, signal }),
+    },
+    onThisDay: () => fetchOnThisDay(undefined, signal),
+    fetchHeadlines: (opts) => fetchHeadlines({ ...opts, signal }),
+  };
 }

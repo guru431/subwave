@@ -58,7 +58,8 @@ const VALID_IDS = new Set(FAKE_SONGS.map(s => s.id));
 // schema description changes there flow into the test automatically.
 
 // Synthetic discovery tools — same names as llm/tools.js so the agent prompt
-// applies unchanged. Each returns slices of FAKE_SONGS to populate `seen`.
+// applies unchanged. Their fixed slices preserve this script's historical
+// baseline. llm-bench uses query-dependent search and artist results.
 function buildSyntheticTools() {
   const seen = new Map();
   const wrap = (songs) => {

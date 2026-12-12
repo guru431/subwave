@@ -12,14 +12,17 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { setImmediate } from 'node:timers/promises';
+import type { StationServices } from '../src/llm/internal/tools/station-services.js';
 
 // config.ts and the modules pulled in by segment-tools.ts resolve state paths at
 // module scope, so fixtures and STATE_DIR must exist before dynamic imports.
 const STATE_DIR = mkdtempSync(join(tmpdir(), 'skill-tool-loading-'));
 process.env.STATE_DIR = STATE_DIR;
+test.after(() => rmSync(STATE_DIR, { recursive: true, force: true }));
 
 function writeSkill(slug: string, skillMd: string, tool?: string) {
   const dir = join(STATE_DIR, 'skills', slug);
@@ -60,7 +63,7 @@ Write a timeless line from this brief alone.
 `);
 
 const { loadSkills } = await import('../src/skills/loader.js');
-const { buildSegmentTools } = await import('../src/llm/internal/tools/segment-tools.js');
+const { buildSegmentTools, fetchSegmentData } = await import('../src/llm/internal/tools/segment-tools.js');
 const caps = await loadSkills();
 
 const giveaway = caps.find(cap => cap.kind === 'giveaway');
@@ -98,4 +101,41 @@ test('a skill with no tool.mjs and no feed: stays prompt-only', () => {
   // sets the first feed, so a form that appears only once a value exists is a
   // form nobody can use to create one.
   assert.deepEqual(briefOnly.configFields.map((f: any) => f.key), ['feed', 'feedMaxItems']);
+});
+
+test('a timed-out skill aborts its station search and returns a tool error', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let fetchSignal: AbortSignal | undefined;
+  t.mock.method(globalThis, 'fetch', (_url, init: RequestInit) => {
+    fetchSignal = init.signal ?? undefined;
+    return new Promise((_resolve, reject) => {
+      fetchSignal?.addEventListener('abort', () => reject(fetchSignal?.reason), { once: true });
+    });
+  });
+  const cap = {
+    kind: 'slow',
+    toolFn: (_ctx: unknown, _state: unknown, services: StationServices) =>
+      services.searchWeb('deadline test'),
+  };
+  const result = fetchSegmentData(cap, {}, {});
+  await Promise.resolve();
+  t.mock.timers.tick(8_000);
+  assert.deepEqual(await result, { error: 'tool timed out after 8000ms' });
+  assert.equal(fetchSignal?.aborted, true);
+});
+
+test('a custom tool that ignores cancellation can retry when the old call settles', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const pending = Promise.withResolvers<string>();
+  const cap = { kind: 'slow', toolFn: t.mock.fn(() => pending.promise) };
+  const first = fetchSegmentData(cap, {}, {});
+  await Promise.resolve();
+  t.mock.timers.tick(8_000);
+  assert.deepEqual(await first, { error: 'tool timed out after 8000ms' });
+  assert.deepEqual(await fetchSegmentData(cap, {}, {}), { error: 'previous tool call is still running after timeout' });
+  assert.equal(cap.toolFn.mock.callCount(), 1);
+  pending.resolve('ready');
+  await setImmediate();
+  assert.equal(await fetchSegmentData(cap, {}, {}), 'ready');
+  assert.equal(cap.toolFn.mock.callCount(), 2);
 });

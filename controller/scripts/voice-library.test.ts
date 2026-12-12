@@ -20,7 +20,7 @@
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, normalize } from 'node:path';
 
 const root = mkdtempSync(join(tmpdir(), 'subwave-voicelib-'));
 process.env.STATE_DIR = root;
@@ -96,8 +96,9 @@ await check('scan lists .wav from both dirs, sorted, non-wav excluded', async ()
 });
 await check('scan dedupes a clash with the canonical dir winning', async () => {
   const shared = (await lib.scan()).find(e => e.file === 'shared.wav');
-  assert.equal(shared?.legacy, false);
-  assert.equal(shared?.dir, VOICES);
+  assert.ok(shared);
+  assert.equal(shared.legacy, false);
+  assert.equal(normalize(shared.dir), VOICES);
 });
 await check('scan flags a legacy-only file as legacy', async () => {
   const zulu = (await lib.scan()).find(e => e.file === 'zulu.wav');

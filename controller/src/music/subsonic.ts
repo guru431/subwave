@@ -2,6 +2,7 @@
 
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import { setTimeout as delay } from 'node:timers/promises';
 import { config } from '../config.js';
 import * as settings from '../settings.js';
 import * as subLog from './subsonic-log.js';
@@ -92,6 +93,7 @@ const STALE_SOCKET_BACKOFF_MS = 250;
 
 type CallOptions = {
   retryFastTransport?: boolean;
+  signal?: AbortSignal;
 };
 
 // Reads and operations that are explicitly idempotent opt in at their call
@@ -117,13 +119,15 @@ function describeTransportError(endpoint: string, err: any): Error {
 async function boundedFetch(
   endpoint: string,
   url: string,
-  { retryFastTransport = false }: CallOptions = {},
+  { retryFastTransport = false, signal }: CallOptions = {},
 ) {
   for (let attempt = 0; ; attempt++) {
     const started = Date.now();
     try {
-      return await fetch(url, { signal: AbortSignal.timeout(config.navidrome.timeoutMs) });
+      const deadline = AbortSignal.timeout(config.navidrome.timeoutMs);
+      return await fetch(url, { signal: signal ? AbortSignal.any([signal, deadline]) : deadline });
     } catch (err: any) {
+      signal?.throwIfAborted();
       if (err?.name === 'TimeoutError' || err?.name === 'AbortError') {
         throw new Error(
           `Subsonic ${endpoint} timed out after ${config.navidrome.timeoutMs}ms — is Navidrome responding?`,
@@ -133,7 +137,7 @@ async function boundedFetch(
         console.warn(
           `[subsonic] ${endpoint}: ${err?.message || err} — retrying once (stale pooled socket)`,
         );
-        await new Promise(resolve => setTimeout(resolve, STALE_SOCKET_BACKOFF_MS));
+        await delay(STALE_SOCKET_BACKOFF_MS, undefined, { signal });
         continue;
       }
       throw describeTransportError(endpoint, err);
@@ -600,8 +604,10 @@ export async function getRecentSongsByArtist(
   return songs.slice(0, count);
 }
 
-export async function getAlbum(id, { includeBlocked = false }: { includeBlocked?: boolean } = {}) {
-  const r = await call('getAlbum', { id }, RETRY_FAST_TRANSPORT);
+export async function getAlbum(id, { includeBlocked = false, signal }: {
+  includeBlocked?: boolean; signal?: AbortSignal;
+} = {}) {
+  const r = await call('getAlbum', { id }, { ...RETRY_FAST_TRANSPORT, signal });
   return rejectArchive(r.album?.song || [], includeBlocked);
 }
 
@@ -612,16 +618,18 @@ export async function getSong(id) {
   return r.song || null;
 }
 
-export async function getArtist(id) {
-  const r = await call('getArtist', { id }, RETRY_FAST_TRANSPORT);
+export async function getArtist(id, signal?: AbortSignal) {
+  const r = await call('getArtist', { id }, { ...RETRY_FAST_TRANSPORT, signal });
   return r.artist || null;
 }
 
-export async function searchArtists(query, { artistCount = 5 } = {}) {
+export async function searchArtists(query, { artistCount = 5, signal }: {
+  artistCount?: number; signal?: AbortSignal;
+} = {}) {
   const r = await call(
     'search3',
     { query, artistCount, albumCount: 0, songCount: 0 },
-    RETRY_FAST_TRANSPORT,
+    { ...RETRY_FAST_TRANSPORT, signal },
   );
   return r.searchResult3?.artist || [];
 }
@@ -708,7 +716,7 @@ export async function getStructuredLyrics(
 // whether an album is a reissue anthology needs the album record AND its full
 // track list together, which exists only in this loop. era-suspect.ts still
 // owns the judgement; this only feeds it.
-export async function* iterateAllSongs({ requireComplete = false } = {}) {
+export async function* iterateAllSongs({ requireComplete = false, includeBlocked = requireComplete } = {}) {
   let offset = 0;
   const seenAlbums = requireComplete ? new Set<string>() : null;
   const BATCH = 500;
@@ -736,7 +744,7 @@ export async function* iterateAllSongs({ requireComplete = false } = {}) {
         const originalYear = Number.isFinite(ord) && ord > 0 ? ord : null;
         // A block affects selection; the pruning walk still needs each stored
         // track's live ID, or adding a block would erase its tagging work.
-        const songs = rejectArchive(r.album?.song || [], requireComplete);
+        const songs = rejectArchive(r.album?.song || [], includeBlocked);
         const suspicion = albumEraSuspect({
           isCompilation,
           albumArtist: r.album?.artist ?? album.artist ?? null,
@@ -761,8 +769,8 @@ export async function* iterateAllSongs({ requireComplete = false } = {}) {
         }
       } catch (err) {
         console.error(`[subsonic] getAlbum(${album.id}) failed: ${err.message}`);
-        // Counts and discovery may use a best-effort listing. A pruning walk
-        // must abort instead: an omitted album is not evidence of deletion.
+        // Discovery can use a best-effort listing. Pruning and persisted
+        // coverage need the complete walk before they trust missing songs.
         if (requireComplete) throw new Error(`Incomplete Navidrome walk: album ${album.id} could not be read`, { cause: err });
       }
     }

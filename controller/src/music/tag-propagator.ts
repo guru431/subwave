@@ -13,7 +13,7 @@ export interface NeighbourTags {
 export interface VoteResult {
   moods: string[];                        // moods holding >= threshold of the voting weight
   energy: EnergyValue;                    // weighted plurality, tie-break by proximity
-  confidence: number;                     // 0..1; neighbour proximity x tag coverage
+  confidence: number;                     // 0..1; closest tagged neighbour proximity x tag coverage
   votingNeighbours: number;               // how many of the K neighbours actually had tags
 }
 
@@ -62,10 +62,10 @@ export function fuseNeighbours(
 // when it carries >= moodVoteThreshold of the total weight, energy is the weighted
 // plurality with ties going to the closest neighbour.
 //
-// confidence = topSim * coverage, where coverage = votingNeighbours / k. It is a
-// product of two sub-1 terms so it compounds fast (0.75 topSim at 3-of-5 coverage
-// scores 0.45); the operator default (DEFAULTS.embedding.confidenceThreshold, 0.35)
-// is tuned against this exact formula, so weighting changes must leave it alone.
+// confidence = topSim * coverage: topSim is the closest tagged neighbour's
+// similarity, and coverage = votingNeighbours / k. An untagged neighbour
+// cannot raise confidence in a vote it didn't cast. A topSim of 0.75 at 3-of-5
+// coverage scores 0.45. The operator default (0.35) is tuned against this formula.
 export function vote(
   neighbours: KnnHit[],
   getTags: (id: string) => NeighbourTags | null,

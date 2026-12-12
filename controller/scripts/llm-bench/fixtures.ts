@@ -101,7 +101,9 @@ export function recentPlays() {
 
 export const TRANSITIONS = ['normal', 'blend', 'sweep', 'washout', 'dissolve', 'chop', 'loop'];
 
-// --- Synthetic discovery tools for the agent paths (picker-test port) -------
+// --- Synthetic discovery tools for the agent paths ------------------------
+// Here searchLibrary and topSongsByArtist match their inputs. The older
+// picker-test.mjs uses fixed slices, so its agent metrics have a different baseline.
 
 export function pickerToolsSynthetic() {
   const seen = new Map<string, any>();
@@ -158,8 +160,7 @@ export function pickerToolsSynthetic() {
   return { tools, seen };
 }
 
-// Sterile short pick context and the long-session shape, both ported from
-// picker-test.mjs so djAgentPick results stay comparable with historical runs.
+// Short pick context and long-session message shape from picker-test.mjs.
 export function pickMessagesShort() {
   return [
     { role: 'user', content: '▶ "Sona" by Manni Sandhu & Bakshi Billa' },

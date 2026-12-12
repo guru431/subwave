@@ -100,6 +100,14 @@ test('acceptance reserves capacity, and a private withdrawal frees only its own 
   assert.equal((await tooLate.json() as { canCancel: boolean }).canCancel, false);
   queue._drainingItem = null;
 
+  own.sent = true;
+  assert.ok(!own.confirmedInLiquidsoap);
+  const unconfirmed = await receipt(requestId, 'DELETE');
+  assert.equal(unconfirmed.status, 409);
+  assert.equal((await unconfirmed.json() as { phase: string; canCancel: boolean }).phase, 'queued');
+  assert.ok(queue.upcoming.includes(own));
+  own.sent = false;
+
   // Model a crash before the debounced queue snapshot has dropped the item.
   writeFileSync(config.queue.file, JSON.stringify({ upcoming: queue.upcoming }));
   const applied = await receipt(requestId, 'DELETE');

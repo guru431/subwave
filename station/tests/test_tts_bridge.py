@@ -5,9 +5,12 @@
 Мостик берёт слот сам, как это делает шим ollama-gate.
 """
 import importlib.util
+import http.client
+import io
 import sys
 import threading
 import urllib.error
+import wave
 from pathlib import Path
 
 import pytest
@@ -487,3 +490,33 @@ def test_prep_voice_takes_bridge_url_from_environment(monkeypatch):
         prep.bridge_url()
     monkeypatch.setenv("TTS_BRIDGE_URL", "http://10.0.0.5:4124/")
     assert prep.bridge_url() == "http://10.0.0.5:4124"
+
+
+@pytest.mark.parametrize("failure", [
+    urllib.error.URLError("disconnected"),
+    TimeoutError(),
+    http.client.IncompleteRead(b"partial"),
+    urllib.error.HTTPError("http://fixture/speak", 503, "unavailable", {}, None),
+])
+def test_prep_voice_retries_transient_failures(monkeypatch, tmp_path, failure):
+    prep = _load_prep_voice()
+    monkeypatch.setenv("TTS_BRIDGE_URL", "http://fixture")
+    wav = io.BytesIO()
+    with wave.open(wav, "wb") as writer:
+        writer.setparams((1, 2, 24000, 0, "NONE", "not compressed"))
+        writer.writeframes(b"\x00\x00")
+    waits = []
+    monkeypatch.setattr(prep.time, "sleep", waits.append)
+    responses = iter([failure, io.BytesIO(wav.getvalue())])
+
+    def urlopen(*args, **kwargs):
+        response = next(responses)
+        if isinstance(response, Exception):
+            raise response
+        return response
+
+    monkeypatch.setattr(prep.urllib.request, "urlopen", urlopen)
+    destination = tmp_path / "voice.wav"
+    prep.speak("test", "voice", destination)
+    assert waits == [15]
+    assert destination.read_bytes() == wav.getvalue()

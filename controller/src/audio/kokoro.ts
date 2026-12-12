@@ -93,9 +93,11 @@ class KokoroWorker {
 
   handleMessage(msg: any) {
     if (msg.ready) {
+      if (!this.proc || !this.readyResolve) return;
       this.ready = true;
       if (this.readyTimer) clearTimeout(this.readyTimer);
-      this.readyResolve?.();
+      this.readyResolve();
+      this.readyResolve = this.readyReject = null;
       return;
     }
     if (msg.fatal) {

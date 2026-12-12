@@ -3,16 +3,17 @@
 // marker hook (NOT on_meta, which never sees that source).
 
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import test, { after } from 'node:test';
 import {
   existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, win32 } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const STATE = mkdtempSync(join(tmpdir(), 'subwave-jingle-play-'));
 process.env.STATE_DIR = STATE;
+after(() => rmSync(STATE, { recursive: true, force: true }));
 
 const { config } = await import('../src/config.js');
 const { jingleUri } = await import('../src/broadcast/jingles.js');
@@ -48,6 +49,14 @@ writeFileSync(join(STATE, 'jingles.json'), JSON.stringify({
   },
 }));
 
+function handedJingle(uri: string): string {
+  const prefix = 'annotate:subwave_kind="jingle":';
+  assert.ok(uri.startsWith(prefix), 'the rotate uses the same jingle handoff as a press');
+  const name = win32.basename(uri.slice(prefix.length));
+  assert.ok([filename, other].includes(name), 'the handoff names a real library clip');
+  return name;
+}
+
 // Liquidsoap consumed the handoff, and the clip has aired — which is what
 // retires the pending press so the same jingle can be fired again.
 async function markAired(name: string) {
@@ -59,6 +68,11 @@ async function markAired(name: string) {
   }));
   await new Promise(resolve => setTimeout(resolve, 150));
 }
+
+test('jingle handoff fixtures extract the same clip from Windows and Linux paths', () => {
+  assert.equal(handedJingle(jingleUri(`C:\\radio\\jingles\\${filename}`)), filename);
+  assert.equal(handedJingle(jingleUri(`/var/sub-wave/jingles/${other}`)), other);
+});
 
 test('manual jingle uses a priority handoff without touching the FIFO track handoff', async () => {
   writeFileSync(config.liquidsoap.queueFile, 'existing-track');
@@ -290,13 +304,11 @@ test('a drawn rotate hands over through the same single writer, and restarts the
   rmSync(join(STATE, 'jingle-now.txt'), { force: true });
 
   assert.equal(await queue.playRotateJingle(), true);
-  const handed = readFileSync(join(STATE, 'jingle-now.txt'), 'utf8');
-  assert.ok(handed.startsWith('annotate:subwave_kind="jingle":'),
-    'the rotate writes nothing of its own — playJingle is still the only writer');
+  const handed = handedJingle(readFileSync(join(STATE, 'jingle-now.txt'), 'utf8'));
   assert.equal(queue.rotateJingleTracksSince(), 0,
     'the count restarts at the HANDOFF, so "1 every N" stays a count of tracks');
 
-  await markAired(handed.split(':').pop()!.split('/').pop()!);
+  await markAired(handed);
 });
 
 // The rule the design argues hardest for, and the one with no other home:
@@ -329,7 +341,7 @@ test('the rotate does not spend the operator press budget', async () => {
   assert.equal(await queue.playRotateJingle(), true);
   // Liquidsoap drains the handoff within a poll; standing in for it here keeps
   // the next write off writeHandoff's 5s wait-for-drain.
-  const rotated = readFileSync(join(STATE, 'jingle-now.txt'), 'utf8').split('/').pop()!;
+  const rotated = handedJingle(readFileSync(join(STATE, 'jingle-now.txt'), 'utf8'));
   rmSync(join(STATE, 'jingle-now.txt'));
 
   // A second rotate is refused on its OWN cap of one — a second pending rotate
@@ -342,7 +354,7 @@ test('the rotate does not spend the operator press budget', async () => {
   // from the one the rotate is holding, so this is the budget answering and not
   // the shared de-duplication.
   const pressable = [filename, other].filter(f => f !== rotated);
-  assert.ok(pressable.length >= 1, 'at least one clip the rotate is not holding');
+  assert.equal(pressable.length, 1, 'one clip the rotate is not holding');
   for (const f of pressable) {
     assert.deepEqual(await queue.playJingle(f), { ok: true },
       'a pending rotate must not answer queue-full to an operator');

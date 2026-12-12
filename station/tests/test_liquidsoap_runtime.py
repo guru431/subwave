@@ -68,6 +68,60 @@ def redact_subhttp_uri(uri) = uri end
     run_harness(code)
 
 
+@pytest.mark.parametrize("poller", ["poll_queue", "poll_voice", "poll_intro",
+                                   "poll_jingle_now", "poll_sfx"])
+def test_file_pollers_retry_a_failed_push_before_acknowledging(poller):
+    code = '''
+settings.init.allow_root := true
+state_dir = "/fixture"
+fixture_error = error.register("fixture")
+present = ref(true)
+fail_push = ref(true)
+queued = ref(0)
+voice_accepts = ref(0)
+queue_reads = ref(0)
+def fixture_exists(_) = present() end
+def fixture_contents(_) = "fixture.mp3" end
+def fixture_remove(_) = present := false end
+def fixture_create(uri) = uri end
+def fixture_push(_) =
+  if fail_push() then error.raise(fixture_error, "push failed") end
+  queued := queued() + 1
+end
+dj_queue = {push = fixture_push}
+jingle_now_queue = dj_queue
+voice_queue = dj_queue
+intro_queue = dj_queue
+sfx_queue = dj_queue
+has_leadin = false
+leadin_path = ""
+def write_pause_voice_accepted(_) = voice_accepts := voice_accepts() + 1 end
+def write_queue_read_marker() = queue_reads := queue_reads() + 1 end
+def redact_subhttp_uri(uri) = uri end
+'''
+    poll = function(poller)
+    for original, replacement in [("file.exists", "fixture_exists"),
+                                  ("file.contents", "fixture_contents"),
+                                  ("file.remove", "fixture_remove"),
+                                  ("request.create", "fixture_create")]:
+        poll = poll.replace(original, replacement)
+    code += f'''{poll}
+{poller}()
+assert(present())
+assert(queued() == 0)
+assert(voice_accepts() == 0)
+assert(queue_reads() == 0)
+fail_push := false
+{poller}()
+assert(not present())
+assert(queued() == 1)
+assert(voice_accepts() == {int(poller == "poll_voice")})
+assert(queue_reads() == {int(poller == "poll_queue")})
+print("HARNESS_OK")
+'''
+    run_harness(code)
+
+
 def test_uncollected_probe_results_are_bounded_and_consumed_once():
     code = "settings.init.allow_root := true\nsubhttp_probe_outcomes = ref([])\n"
     code += "\n".join(function(name) for name in [

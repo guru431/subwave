@@ -82,8 +82,9 @@ export async function runSetupCommand(): Promise<void> {
   await preflight();
   const navidrome = await collectNavidrome();
   const llm = await collectLlm();
-  const heavyTts = await promptHeavyTts();
-  const heavyAnalysis = await promptHeavyAnalysis();
+  const profiles = new Set((existingRoot.COMPOSE_PROFILES ?? '').split(',').map(p => p.trim()).filter(Boolean));
+  const heavyTts = await promptHeavyTts(profiles.has('tts-heavy'));
+  const heavyAnalysis = await promptHeavyAnalysis(Boolean(existingRoot.ANALYZER_HEAVY));
   const tz = await promptTimezone();
   const station = await promptStationName();
 
@@ -93,11 +94,15 @@ export async function runSetupCommand(): Promise<void> {
   header('Writing .env (repo root)');
   const envValues: Record<string, string> = { TZ: tz };
   if (!existingRoot.SUBWAVE_HOMEPAGE) envValues.SUBWAVE_HOMEPAGE = 'player';
-  if (heavyTts) {
-    const merged = mergeCsv(existingRoot.COMPOSE_PROFILES, 'tts-heavy');
-    envValues.COMPOSE_PROFILES = merged;
+  if (heavyTts) profiles.add('tts-heavy');
+  else profiles.delete('tts-heavy');
+  if (heavyTts || existingRoot.COMPOSE_PROFILES !== undefined) {
+    envValues.COMPOSE_PROFILES = [...profiles].join(',');
   }
-  if (heavyAnalysis) envValues.ANALYZER_HEAVY = '1';
+  // Compose's `:+` interpolation tests for a non-empty value, including "0".
+  if (heavyAnalysis || existingRoot.ANALYZER_HEAVY !== undefined) {
+    envValues.ANALYZER_HEAVY = heavyAnalysis ? '1' : '';
+  }
   writeEnvFile(getRootEnv(), envValues, { templateFallback: getRootEnvExample() });
   ok(`wrote ${pc.dim('.env')} (${Object.keys(envValues).length} keys)`);
   if (heavyTts) {
@@ -368,7 +373,8 @@ async function collectLlm(): Promise<LlmChoice> {
       message: 'API key (optional — many self-hosted servers need none)',
       mask: '*',
     }), { backOnCancel: false });
-    return { provider: 'openai-compatible', baseUrl, model, apiKey: apiKey || undefined };
+    const containerUrl = await maybeSwapLoopbackForContainer(baseUrl, 'your LLM server');
+    return { provider: 'openai-compatible', baseUrl: containerUrl, model, apiKey: apiKey || undefined };
   }
 
   if (choice === 'locca') {
@@ -419,19 +425,19 @@ async function maybeProbeCloud(provider: CloudProvider, label: string, apiKey: s
 
 // COMPOSE_PROFILES in .env is what brings the sidecar up on later `up -d`
 // without a `--profile` flag.
-async function promptHeavyTts(): Promise<boolean> {
+async function promptHeavyTts(enabled: boolean): Promise<boolean> {
   header('Heavy TTS sidecar (optional)');
   muted('Chatterbox: zero-shot voice cloning. PocketTTS: 6x real-time multilingual.');
   muted('Adds a separate container; first start pulls ~5–6 GB.');
   return exitIfCancelled(await p.confirm({
     message: 'Enable the tts-heavy sidecar?',
-    initialValue: false,
+    initialValue: enabled,
   }), { backOnCancel: false });
 }
 
 // ANALYZER_HEAVY=1 repoints the analyzer service at the subwave-analyzer-heavy
 // image (CPU torch, needed for CLAP + Demucs) on the next `up -d`.
-async function promptHeavyAnalysis(): Promise<boolean> {
+async function promptHeavyAnalysis(enabled: boolean): Promise<boolean> {
   header('Heavy acoustic analysis (optional)');
   muted('Basic analysis (bpm/key/loudness) is already on. This adds CLAP');
   muted('"sounds-like" similarity + Demucs vocal ranges; pulls a ~1.9 GB image (amd64).');
@@ -439,21 +445,8 @@ async function promptHeavyAnalysis(): Promise<boolean> {
   muted('it runs the same features on CUDA (see docs/tts-heavy.md).');
   return exitIfCancelled(await p.confirm({
     message: 'Enable heavy analysis (sounds-like + vocals)?',
-    initialValue: false,
+    initialValue: enabled,
   }), { backOnCancel: false });
-}
-
-// Merge into a comma-separated env var, preserving existing entry order.
-function mergeCsv(prev: string | undefined, add: string): string {
-  const seen = new Set<string>();
-  const out: string[] = [];
-  for (const v of `${prev ?? ''},${add}`.split(',')) {
-    const trimmed = v.trim();
-    if (!trimmed || seen.has(trimmed)) continue;
-    seen.add(trimmed);
-    out.push(trimmed);
-  }
-  return out.join(',');
 }
 
 async function promptTimezone(): Promise<string> {

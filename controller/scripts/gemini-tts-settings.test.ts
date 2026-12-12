@@ -35,6 +35,25 @@ test('a fresh install gets the engine defaults', async () => {
   assert.equal(settings.get().tts?.gemini?.voice, 'Puck');
 });
 
+test('a settings file without an object falls back to defaults', async t => {
+  const file = join(root, 'settings.json');
+  t.after(() => rmSync(file, { force: true }));
+  for (const stored of [null, 42, 'invalid', []]) {
+    writeFileSync(file, JSON.stringify(stored));
+    await fresh();
+    assert.ok(settings.get().personas.length > 0);
+    assert.equal(settings.get().tts.gemini.voice, 'Puck');
+  }
+});
+
+test('a malformed engine block rejects the entire TTS patch', async () => {
+  await fresh();
+  for (const engine of ['pocketTts', 'gemini', 'cloud']) {
+    await assert.rejects(() => settings.update({ tts: { [engine]: 'invalid' } }),
+      new RegExp(`tts\\.${engine} must be an object`));
+  }
+});
+
 test('a model or voice Google does not accept is rejected at save time', async () => {
   await fresh();
   // These must fail HERE, with a form error. Left to speak time they become a 400

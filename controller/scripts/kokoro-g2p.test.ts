@@ -46,7 +46,9 @@ assert worker.build_g2p("cmn", Espeak, Japanese, Chinese).kind == "chinese"
 assert worker.build_g2p("en-gb", Espeak, Japanese, Chinese).kind == "espeak:en-gb"
 `;
 
-const out = spawnSync('python3', ['-c', probe, worker], { encoding: 'utf8' });
+const python = process.env.PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
+const out = spawnSync(python, ['-B', '-c', probe, worker], { encoding: 'utf8' });
+assert.ifError(out.error);
 assert.equal(out.status, 0, out.stderr || out.stdout);
 
 console.log('kokoro-g2p: native CJK dispatch passed');

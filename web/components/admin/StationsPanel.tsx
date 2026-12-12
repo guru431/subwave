@@ -132,7 +132,7 @@ export default function StationsPanel() {
   // CONVERT_SENTINEL for a fresh-install → multi-station conversion.
   const [switching, setSwitching] = useState<string | null>(null);
   const [switchingLabel, setSwitchingLabel] = useState('');
-  useStationSwitchPoll(switching);
+  const switchTimedOut = useStationSwitchPoll(switching);
 
   const createMutation = useAdminMutation<StationCreateReceipt, { name: string; mode: StationCreateMode }>({
     adminFetch,
@@ -283,23 +283,25 @@ export default function StationsPanel() {
         <div className="grid max-w-[560px] justify-items-center gap-4 p-8 text-center">
           <div
             className={cn(
-              styles.blink,
+              !switchTimedOut && styles.blink,
               'inline-flex items-center gap-2 bg-vermilion px-3 py-1.5 font-mono text-[11px] font-bold tracking-[0.24em] text-[var(--bg)] uppercase',
             )}
           >
-            re-tuning
+            {switchTimedOut ? 'timed out' : 're-tuning'}
           </div>
           <h2 className="m-0 font-display text-[44px] leading-[1.05] font-semibold text-ink">
-            Switching stations…
+            {switchTimedOut ? 'Station switch timed out' : 'Switching stations…'}
           </h2>
           <div className="font-mono text-xs font-bold tracking-[0.16em] text-vermilion uppercase">
             {switchingLabel}
           </div>
           <div className={cn(styles.stripes, 'h-2.5 w-[340px] max-w-[80vw] border border-ink')} />
           <p className="m-0 text-[13px] leading-relaxed text-muted">
-            The mixer and controller are restarting. Every listener drops for about ten seconds
-            and reconnects automatically — this page reloads itself when the new carrier locks.
+            {switchTimedOut
+              ? 'The controller did not confirm the switch. Reload to check which station is live.'
+              : 'The mixer and controller are restarting. Every listener drops for about ten seconds and reconnects automatically — this page reloads itself when the new carrier locks.'}
           </p>
+          {switchTimedOut ? <Btn onClick={() => window.location.reload()}>Reload page</Btn> : null}
         </div>
       </div>
     );

@@ -17,7 +17,7 @@ import urllib.parse
 import urllib.request
 import wave
 
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 
 WEB = "http://localhost:7793"
 API = "http://localhost:7791"
@@ -2882,6 +2882,68 @@ def install_settings_refresh_failure(page, initial):
 
 
 @check
+def likes_blank_value_blocks_save(page):
+    """Blank numeric fields cannot disappear from a successful likes save."""
+    initial = copy.deepcopy(api("/settings"))
+
+    def settings_route(route):
+        if route.request.method == "POST":
+            initial["values"]["likes"] = route.request.post_data_json["likes"]
+            fulfill_json(route, {"saved": initial["values"], "requiresRestart": False})
+        else:
+            fulfill_json(route, initial)
+
+    page.route(f"{API}/settings", settings_route)
+    page.goto(f"{WEB}/admin/settings?section=likes", wait_until="domcontentloaded")
+    page.get_by_role("button", name="Advanced").click()
+    days = page.get_by_label("Time window (days)")
+    days.fill("")
+    save = page.get_by_role("button", name="Save likes")
+    save.click()
+    page.get_by_text("Enter a time window in days.", exact=True).wait_for(state="visible")
+    assert request_count(page, "/settings", method="POST", authenticated=True) == 0
+
+    days.fill("0")
+    with page.expect_request(lambda request: is_admin_request(request, "/settings", "POST")) as request:
+        save.click()
+    assert request.value.post_data_json["likes"]["windowDays"] == 0
+
+
+@check
+def embedding_token_survives_rejected_save(page):
+    """The operator can retry a rejected embedding token write without retyping."""
+    initial = copy.deepcopy(api("/settings"))
+    embedding = initial["values"].setdefault("embedding", {})
+    embedding.update(provider="openai-compatible", apiKey="")
+    posted_tokens = []
+
+    def settings_route(route):
+        if route.request.method == "POST":
+            posted_tokens.append(route.request.post_data_json["embedding"]["apiKey"])
+            if len(posted_tokens) == 1:
+                fulfill_json(route, {"error": "fixture rejected embedding save"}, status=503)
+                return
+            embedding["apiKey"] = "set"
+            fulfill_json(route, {"saved": initial["values"], "requiresRestart": False})
+        else:
+            fulfill_json(route, initial)
+
+    page.route(f"{API}/settings", settings_route)
+    page.goto(f"{WEB}/admin/settings?section=library", wait_until="domcontentloaded")
+    token = page.get_by_label("Bearer token")
+    token.fill("embedding-test-token")
+    save = page.get_by_role("button", name="Save library tagger")
+    save.click()
+    page.get_by_text("fixture rejected embedding save", exact=True).wait_for(state="visible")
+    expect(token).to_have_value("embedding-test-token")
+
+    save.click()
+    page.get_by_text("saved", exact=True).wait_for(state="visible")
+    assert posted_tokens == ["embedding-test-token", "embedding-test-token"]
+    expect(token).to_have_value("")
+
+
+@check
 def moods_save_refresh_failure_preserves_edit(page):
     """A committed Mood POST stays successful when its safe follow-up GET fails."""
     initial = copy.deepcopy(api("/settings"))
@@ -2903,7 +2965,9 @@ def moods_save_refresh_failure_preserves_edit(page):
 def personas_save_refresh_failure_preserves_edit(page):
     """A committed Persona POST closes cleanly when its safe follow-up GET fails."""
     initial = copy.deepcopy(api("/settings"))
-    persona = initial["values"]["personas"][1]
+    personas = initial.get("values", {}).get("personas", [])
+    assert len(personas) >= 2, "verify settings need two seeded personas"
+    persona = personas[1]
     install_settings_refresh_failure(page, initial)
     page.goto(f"{WEB}/admin/personas", wait_until="domcontentloaded")
     page.get_by_role("button", name=f"Edit {persona['name']}").click()

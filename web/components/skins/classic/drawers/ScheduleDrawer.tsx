@@ -38,6 +38,7 @@ function pad2(n: number): string {
 }
 
 function fmtHourRange(start: number, end: number, locale: StationLocale): string {
+  if (start === 0 && end === 23) return 'Весь день';
   return `${fmtHour(start, locale)} – ${fmtHour((end + 1) % 24, locale)}`;
 }
 

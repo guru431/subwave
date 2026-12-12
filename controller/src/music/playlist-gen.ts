@@ -365,9 +365,8 @@ const CURATE_SCHEMA = z.object({
   ids: z.array(z.string()).min(1).describe('candidate ids in play order'),
 });
 
-function curatorSystem(input: GenerateInput, targetCount: number): string {
+function curatorSystem(input: GenerateInput, targetCount: number, artistSpacing: number, arc: ArcShape): string {
   const knobs = input.knobs || {};
-  const arc = knobs.energyArc || 'flat';
   const arcNote: Record<ArcShape, string> = {
     'flat': 'keep the energy roughly even throughout',
     'build': 'start calm and build energy toward the end',
@@ -378,7 +377,7 @@ function curatorSystem(input: GenerateInput, targetCount: number): string {
     'You are a world-class radio music curator assembling a playlist for a single broadcast station.',
     `Select about ${targetCount} tracks from the CANDIDATES and return their ids in the exact order they should play.`,
     `Energy arc: ${arcNote[arc]}.`,
-    `Keep the same artist at least ${knobs.artistSpacing ?? 2} tracks apart; never repeat a track.`,
+    `Keep the same artist at least ${artistSpacing} tracks apart; never repeat a track.`,
     'Prefer a coherent, flowing set over cramming in every candidate. Only use ids present in CANDIDATES.',
   ];
   if (input.prompt?.trim()) lines.push(`The listener asked for: "${input.prompt.trim()}". Honour that vibe above all.`);
@@ -422,7 +421,7 @@ export async function curatePlaylist(
 
   try {
     const out = await djObject({
-      system: curatorSystem(input, targetCount),
+      system: curatorSystem(input, targetCount, artistSpacing, arc),
       prompt: JSON.stringify({ target: targetCount, candidates: projectForLlm(pool) }),
       schema: CURATE_SCHEMA,
       temperature: 0.6,

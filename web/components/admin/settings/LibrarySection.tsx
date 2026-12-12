@@ -80,7 +80,8 @@ export function LibrarySection({ data, form, setForm, busy, saveSettings, adminF
   };
 
   const save = async () => {
-    await saveSettings({
+    const compatKey = effectiveProvider === 'openai-compatible' ? compatEmbedKeyInput.trim() : '';
+    const saved = await saveSettings({
       embedding: {
         enabled: e.enabled,
         provider: e.provider,
@@ -110,15 +111,13 @@ export function LibrarySection({ data, form, setForm, busy, saveSettings, adminF
         },
         // Write only when typed; getRedacted()'s 'set' sentinel is ignored
         // server-side, so it never overwrites the stored key.
-        ...(effectiveProvider === 'openai-compatible' && compatEmbedKeyInput.trim()
-          ? { apiKey: compatEmbedKeyInput.trim() }
-          : {}),
+        ...(compatKey ? { apiKey: compatKey } : {}),
       },
     });
     // No separate toast/refresh: saveSettings covers the whole embedding patch, and
     // toasting ok here would lie when the save itself failed.
-    if (effectiveProvider === 'openai-compatible' && compatEmbedKeyInput.trim()) {
-      setCompatEmbedKeyInput('');
+    if (saved && compatKey) {
+      setCompatEmbedKeyInput(current => current === compatEmbedKeyInput ? '' : current);
     }
     // embedKeyVar is set only for providers that use a conventional key.
     if (embedKeyVar && embeddingKeyInput.trim()) {
@@ -519,8 +518,9 @@ export function LibrarySection({ data, form, setForm, busy, saveSettings, adminF
 
           {effectiveProvider === 'openai-compatible' && (
             <div className="field">
-              <Label>Bearer token</Label>
+              <Label htmlFor="embedding-bearer-token">Bearer token</Label>
               <Input
+                id="embedding-bearer-token"
                 type="password"
                 autoComplete="off"
                 value={compatEmbedKeyInput}

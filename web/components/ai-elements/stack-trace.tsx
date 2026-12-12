@@ -328,6 +328,7 @@ export const StackTraceCopyButton = memo(
         await navigator.clipboard.writeText(raw);
         setIsCopied(true);
         onCopy?.();
+        window.clearTimeout(timeoutRef.current);
         timeoutRef.current = window.setTimeout(
           () => setIsCopied(false),
           timeout

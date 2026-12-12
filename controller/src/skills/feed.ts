@@ -144,7 +144,9 @@ export function hashHeadline(title: string): string {
   return h.toString(36);
 }
 
-export async function fetchHeadlines({ feedUrl, maxItems }: { feedUrl?: string; maxItems?: number } = {}) {
+export async function fetchHeadlines({ feedUrl, maxItems, signal }: {
+  feedUrl?: string; maxItems?: number; signal?: AbortSignal;
+} = {}) {
   const url = feedUrl || config.news.feedUrl;
   const cap = maxItems || config.news.maxItems;
   // Bounded like the web-search backends. The feed URL is operator-set
@@ -153,7 +155,7 @@ export async function fetchHeadlines({ feedUrl, maxItems }: { feedUrl?: string; 
   // autonomous DJ path, where a hung socket would otherwise park the whole
   // segment on undici's ~300s default and eat the agent's own 45s budget many
   // times over. 15s is generous for an RSS document.
-  const res = await fetchWithTimeout(url, { timeoutMs: 15_000 });
+  const res = await fetchWithTimeout(url, { timeoutMs: 15_000, signal });
   if (!res.ok) throw new Error(`News feed HTTP ${res.status}`);
   return parseFeed(await res.text(), cap);
 }
@@ -281,9 +283,9 @@ function seenSetFor(state: any, kind: string): Set<string> {
 // Returns the news shape, `{ headlines: [{ title, detail }] }`, unchanged from
 // the tool.mjs this replaces: an empty array is "nothing fresh", not an error.
 export function makeFeedTool(kind: string, feed: ResolvedFeed) {
-  return async function fetchFeedItems(_ctx?: unknown, state?: any) {
+  return async function fetchFeedItems(_ctx?: unknown, state?: any, services?: { signal?: AbortSignal }) {
     const seen = seenSetFor(state, kind);
-    const items = await fetchHeadlines({ feedUrl: feed.url, maxItems: feed.maxItems });
+    const items = await fetchHeadlines({ feedUrl: feed.url, maxItems: feed.maxItems, signal: services?.signal });
     const fresh = items.filter(it => !seen.has(hashHeadline(it.title))).slice(0, FEED_ITEMS_PER_FIRE);
     // Burn on read so a later tick doesn't re-offer the same item.
     for (const it of fresh) seen.add(hashHeadline(it.title));

@@ -67,7 +67,9 @@ function authenticateAdmin(req, res, next, challenge = true) {
       const sep = decoded.indexOf(':');
       const u = sep === -1 ? decoded : decoded.slice(0, sep);
       const p = sep === -1 ? '' : decoded.slice(sep + 1);
-      if (safeEqual(u, ADMIN_USER) && safeEqual(p, ADMIN_PASS)) {
+      const userMatches = safeEqual(u, ADMIN_USER);
+      const passwordMatches = safeEqual(p, ADMIN_PASS);
+      if (userMatches && passwordMatches) {
         if (rec) authAttempts.delete(ip);
         return next();
       }

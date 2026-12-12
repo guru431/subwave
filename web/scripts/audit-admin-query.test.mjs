@@ -16,6 +16,25 @@ test('path flags reject absent values with a usage error', () => {
   }
 });
 
+test('ownership registry reports a usage error for missing or invalid files', () => {
+  const fixtureRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'admin-query-registry-'));
+  try {
+    const registry = path.join(fixtureRoot, 'registry.json');
+    for (const content of [undefined, '{', '{}']) {
+      if (content !== undefined) fs.writeFileSync(registry, content);
+      const result = spawnSync(process.execPath, [audit, '--ownership-registry', registry], {
+        encoding: 'utf8',
+        timeout: 10_000,
+      });
+      assert.equal(result.status, 2);
+      assert.match(result.stderr, /^cannot read ownership registry:/);
+      assert.doesNotMatch(result.stderr, /\n\s+at /);
+    }
+  } finally {
+    fs.rmSync(fixtureRoot, { recursive: true, force: true });
+  }
+});
+
 // The production audit deliberately fails stale imperative entries, so an
 // isolated ownership fixture supplies one exact call for every classification.
 const validImperativeFixtures = {
@@ -72,6 +91,14 @@ const validImperativeFixtures = {
   // admin-query-imperative: generation-job-poll
   return fetcher(\`/playlists/generate/jobs/\${id}\`);
 }\n`,
+  'library/LibraryMaintenance.tsx': `export async function run(adminFetch) {
+  // admin-query-imperative: reconcile-preview-download
+  return adminResponse(adminFetch, '/library/reconcile/preview?download=1');
+}`,
+  'schedule/TalkRehearsal.tsx': `export async function run(fetcher, query) {
+  // admin-query-imperative: talk-rehearsal
+  return adminJson(fetcher, \`/dj/talk-rehearsal?\${query}\`);
+}`,
   'settings/LibrarySection.tsx': `export async function run(adminFetch, url) {
   // admin-query-imperative: locca-discovery-probe
   return adminResponse(adminFetch, \`/settings/llm/discover?baseUrl=\${url}\`);

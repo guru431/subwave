@@ -41,7 +41,7 @@ function resolveWrapper(friendly) {
   // `<var>=PARAM=>` where PARAM is `ident` or `(…)`; in practice a single
   // options object, so `.input` can be read off it.
   const def = src.match(
-    new RegExp(`\\b${escapeRe(wrapperVar)}=(?:\\((${ident})\\)|(${ident}))=>`),
+    new RegExp(`(?<![\\w$])${escapeRe(wrapperVar)}=(?:\\((${ident})\\)|(${ident}))=>`),
   );
   if (!def) {
     throw new Error(
@@ -81,7 +81,7 @@ for (const friendly of WRAPPERS) {
   if (!out.includes(needle)) {
     throw new Error(`patch-clack: "${needle}" (for ${friendly}) vanished before injection in ${distPath}.`);
   }
-  out = out.replace(needle, inject);
+  out = out.replace(needle, () => inject);
   patches++;
 }
 

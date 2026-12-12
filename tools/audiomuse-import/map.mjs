@@ -114,7 +114,8 @@ export function mapTrack(row, { moodCutoff = 0.4 } = {}) {
   const seen = new Set();
   for (const [label, score] of [...Object.entries(moodScores), ...Object.entries(otherScores)]) {
     if (score < moodCutoff) continue;
-    const mood = AUDIOMUSE_MOOD_MAP[label.toLowerCase()];
+    const key = label.toLowerCase();
+    const mood = Object.hasOwn(AUDIOMUSE_MOOD_MAP, key) ? AUDIOMUSE_MOOD_MAP[key] : undefined;
     if (mood && !seen.has(mood)) {
       seen.add(mood);
       moods.push(mood);

@@ -128,7 +128,10 @@ async function doScan() {
   cache.scanError = null;
   try {
     let count = 0;
-    for await (const _song of subsonic.iterateAllSongs()) count++;
+    for await (const _song of subsonic.iterateAllSongs({ requireComplete: true, includeBlocked: false })) count++;
+    // An apparently empty catalogue can be a transient response. Keep an
+    // established denominator until a walk returns tracks again.
+    if (count === 0 && cache.total > 0) throw new Error('Navidrome returned no tracks');
     cache.total = count;
     cache.scannedAt = new Date().toISOString();
     persistCount();

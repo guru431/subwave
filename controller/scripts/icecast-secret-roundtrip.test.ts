@@ -19,7 +19,7 @@ test('listener admin auth preserves literal quotes, spaces and shell characters'
     rmSync(directory, { recursive: true, force: true });
   });
   const password = ' "&|\\$()`<secret>\' ';
-  writeFileSync(join(directory, 'icecast-secrets.env'), `ICECAST_ADMIN_PASSWORD=${password}\n`);
+  writeFileSync(join(directory, 'icecast-secrets.env'), `ICECAST_ADMIN_PASSWORD=${password}\r\n`);
   process.env.STATE_DIR = directory;
   delete process.env.ICECAST_ADMIN_PASSWORD;
   const headers: string[] = [];

@@ -386,15 +386,18 @@ init_secrets() {
 
 	local password
 	for password in "$ICECAST_SOURCE_PASSWORD" "$ICECAST_ADMIN_PASSWORD" "$ICECAST_RELAY_PASSWORD"; do
-		case "$password" in *$'\n'*|*$'\r'*) log 'Icecast passwords cannot contain CR/LF'; return 1 ;; esac
+		case "$password" in
+			'') log 'Could not generate an Icecast password'; return 1 ;;
+			*$'\n'*|*$'\r'*) log 'Icecast passwords cannot contain CR/LF'; return 1 ;;
+		esac
 	done
 	(
 		umask 077
 		printf 'ICECAST_SOURCE_PASSWORD=%s\nICECAST_ADMIN_PASSWORD=%s\nICECAST_RELAY_PASSWORD=%s\n' \
 			"$ICECAST_SOURCE_PASSWORD" "$ICECAST_ADMIN_PASSWORD" "$ICECAST_RELAY_PASSWORD" > "$SECRETS"
-	)
+	) || return 1
 	# 0600 — passwords, read only by root (all in-container readers are root).
-	chmod 600 "$SECRETS"
+	chmod 600 "$SECRETS" || return 1
 
 	export ICECAST_SOURCE_PASSWORD ICECAST_ADMIN_PASSWORD ICECAST_RELAY_PASSWORD
 	# Liquidsoap connects over loopback; radio.liq reads ICECAST_HOST.
@@ -736,7 +739,7 @@ run_broadcast() {
 	# TEMPORARY (re-harden later): run liquidsoap as root — same reason as
 	# docker/broadcast-entrypoint.sh (the savonet base bump changed the
 	# liquidsoap uid, making persisted state files unwritable).
-	liquidsoap /etc/liquidsoap/radio.liq &
+	SUBWAVE_TELNET_BIND_ADDR=127.0.0.1 liquidsoap /etc/liquidsoap/radio.liq &
 	local lq=$!
 
 	wait -n "$ic" "$lq"
@@ -805,7 +808,7 @@ warn_if_state_unmounted
 warn_if_analyzer_heavy_ignored
 warn_if_analyzer_replicas_ignored
 init_state
-init_secrets
+init_secrets || exit 1
 
 # On stop, signal the whole process group once, then give the children time to
 # shut down (reset the trap first so the kill doesn't re-enter). The grace

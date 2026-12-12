@@ -80,18 +80,21 @@ def main():
             "Face) to enable cloning."
         )
 
-    # get_state_for_audio_prompt() does meaningful work (loads the speaker
-    # embedding) — cache per voice id so repeat lines don't pay it again.
-    # Reference-WAV clones cache under their absolute path; built-in ids
-    # cache under their id, so the two namespaces never collide.
+    # Keep one speaker state per built-in id or reference path. A reference can
+    # be removed and re-imported under the same name while the worker is live.
     voice_states = {}
 
-    def voice_state(key):
-        st = voice_states.get(key)
-        if st is None:
-            st = model.get_state_for_audio_prompt(key)
-            voice_states[key] = st
-        return st
+    def voice_state(key, *, reference=False):
+        fingerprint = None
+        if reference:
+            info = os.stat(key)
+            fingerprint = (info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+        cache_key = (reference, key)
+        cached = voice_states.get(cache_key)
+        if cached is None or cached[0] != fingerprint:
+            cached = (fingerprint, model.get_state_for_audio_prompt(key))
+            voice_states[cache_key] = cached
+        return cached[1]
 
     log("ready")
     emit({"id": None, "ready": True, "voice_cloning": has_voice_cloning})
@@ -140,7 +143,7 @@ def main():
                     log(f"{fell_back_reason}; falling back to {voice!r}")
                 else:
                     try:
-                        state = voice_state(ref)
+                        state = voice_state(ref, reference=True)
                         voice_used = ref
                     except Exception as e:
                         fell_back = True

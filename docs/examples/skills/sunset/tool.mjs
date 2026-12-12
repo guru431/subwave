@@ -4,7 +4,7 @@
 // shape: it has operator knobs, it calls out to a public API, and it remembers
 // what it already said. Full signature:
 //   (ctx, state, services, config) => data
-//   ctx      — the moment (time, weather, festival, dominantMood, clock)
+//   ctx      — the moment (time, weather, festival, dominantMood, clock, date)
 //   state    — cross-tick memory, persists between firings
 //   services — the station facade (searchWeb, library, nowPlaying, log, …)
 //   config   — this skill's own SKILL.md frontmatter, i.e. the values behind
@@ -13,7 +13,7 @@
 // there is nothing worth airing right now.
 
 export const description =
-  "Get tonight's sunset time for the station's location. Returns { available, sunset, place }. Only available in the run-up to dusk, and only once a day.";
+  "Get the sunset time for the station's location. Returns { available, sunset, place }. Only available near dusk, and only once per sunset.";
 
 // The knobs this skill exposes in /admin/skills. Declaring them HERE — in the
 // code, not against the skill's name — is what lets a COPY of this skill keep
@@ -46,37 +46,32 @@ export default async function sunsetCall(ctx, state, services, config) {
   // Open-Meteo, keyless and already the station's weather source. `timezone=auto`
   // returns times in the zone of those coordinates — which for a station's own
   // location is the zone the clock below is in.
-  const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&daily=sunset&timezone=auto`;
+  // Compare local date and time together so the window can span midnight.
+  const now = Date.parse(`${ctx?.date?.iso}T${ctx?.clock?.hhmm}Z`);
+  if (!Number.isFinite(now)) return { available: false };
+  const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&daily=sunset&timezone=auto&past_days=1&forecast_days=2`;
 
-  let sunsetAt;
+  let sunsets;
   try {
     // Always bound your own network call. The station guards the whole tool at
     // 8s, but a hung socket inside it burns the segment's budget either way.
     const res = await fetch(url, { signal: AbortSignal.timeout(5000) });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const json = await res.json();
-    sunsetAt = json?.daily?.sunset?.[0]; // "2026-08-04T20:47"
+    sunsets = json?.daily?.sunset;
   } catch (err) {
     // A throw degrades cleanly to "no data" anyway; catching it just makes the
     // reason visible in the booth log.
     services.log(`sunset: lookup failed — ${err.message}`);
     return { available: false };
   }
-  if (typeof sunsetAt !== 'string' || !sunsetAt.includes('T')) return { available: false };
-
+  if (!Array.isArray(sunsets)) return { available: false };
+  const sunsetAt = sunsets.find(at => typeof at === 'string' &&
+    Math.abs(now - Date.parse(`${at}Z`)) <= WINDOW_MIN * 60_000);
+  if (!sunsetAt) return { available: false };
   const [date, hhmm] = sunsetAt.split('T');
-
-  // Said it already today? `state` is this skill's own memory between firings —
-  // the DJ's brief asks for one mention, and this is what makes that true even
-  // though the skill is offered every time its cooldown lapses.
+  // Keep the sunset's date as the deduplication key on both sides of midnight.
   if (state.saidOn === date) return { available: false };
-
-  // Only worth airing near dusk. ctx.clock.hhmm is the station's wall clock.
-  const minutes = s => Number(s.slice(0, 2)) * 60 + Number(s.slice(3, 5));
-  const now = ctx?.clock?.hhmm;
-  if (!now || Math.abs(minutes(now) - minutes(hhmm)) > WINDOW_MIN) return { available: false };
-
-  // Mark it only once we're actually returning the line.
   state.saidOn = date;
 
   return {

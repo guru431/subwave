@@ -6,10 +6,11 @@ settings.log.level := 3
 settings.log.file := true
 settings.log.file.path := "/var/log/liquidsoap/radio.log"
 
-# Telnet server — the controller's only channel into the mixer (restart, skip,
-# stream/idle gates). Container-private network only; not exposed to the host.
+# Telnet is unauthenticated. Split Compose needs it on the broadcast container's
+# network, so every peer on that network must be trusted and port 1234 must stay
+# unpublished. The all-in-one supervisor restricts it to loopback.
 settings.server.telnet := true
-settings.server.telnet.bind_addr := "0.0.0.0"
+settings.server.telnet.bind_addr := environment.get(default="0.0.0.0", "SUBWAVE_TELNET_BIND_ADDR")
 settings.server.telnet.port := 1234
 
 # Active station's state dir, exported as SUBWAVE_STATE_DIR by the container
@@ -341,12 +342,12 @@ def poll_queue() =
   try
     if file.exists("#{state_dir}/next.txt") then
       contents = string.trim(file.contents("#{state_dir}/next.txt"))
-      file.remove("#{state_dir}/next.txt")
       if contents != "" then
         log("Queueing: #{redact_subhttp_uri(contents)}")
         ignore(dj_queue.push(request.create(contents)))
         write_queue_read_marker()
       end
+      file.remove("#{state_dir}/next.txt")
     end
   catch err do
     detail = redact_subhttp_uri("#{err}")
@@ -359,11 +360,11 @@ def poll_jingle_now() =
   try
     if file.exists("#{state_dir}/jingle-now.txt") then
       contents = string.trim(file.contents("#{state_dir}/jingle-now.txt"))
-      file.remove("#{state_dir}/jingle-now.txt")
       if contents != "" then
         log("Queueing on-demand jingle: #{contents}")
         ignore(jingle_now_queue.push(request.create(contents)))
       end
+      file.remove("#{state_dir}/jingle-now.txt")
     end
   catch err do
     detail = redact_subhttp_uri("#{err}")
@@ -1216,15 +1217,16 @@ def poll_voice() =
   try
     if file.exists("#{state_dir}/say.txt") then
       contents = string.trim(file.contents("#{state_dir}/say.txt"))
-      file.remove("#{state_dir}/say.txt")
       if contents != "" then
+        voice = request.create(contents)
         log("DJ says: #{contents}")
         if has_leadin then
           ignore(voice_queue.push(request.create(leadin_path)))
         end
-        ignore(voice_queue.push(request.create(contents)))
+        ignore(voice_queue.push(voice))
         write_pause_voice_accepted(contents)
       end
+      file.remove("#{state_dir}/say.txt")
     end
   catch err do
     detail = redact_subhttp_uri("#{err}")
@@ -1237,14 +1239,15 @@ def poll_intro() =
   try
     if file.exists("#{state_dir}/intro.txt") then
       contents = string.trim(file.contents("#{state_dir}/intro.txt"))
-      file.remove("#{state_dir}/intro.txt")
       if contents != "" then
+        voice = request.create(contents)
         log("DJ talk-over: #{contents}")
         if has_leadin then
           ignore(intro_queue.push(request.create(leadin_path)))
         end
-        ignore(intro_queue.push(request.create(contents)))
+        ignore(intro_queue.push(voice))
       end
+      file.remove("#{state_dir}/intro.txt")
     end
   catch err do
     detail = redact_subhttp_uri("#{err}")
@@ -1257,12 +1260,12 @@ def poll_sfx() =
   try
     if file.exists("#{state_dir}/sfx.txt") then
       contents = string.trim(file.contents("#{state_dir}/sfx.txt"))
-      file.remove("#{state_dir}/sfx.txt")
       if contents != "" then
         log("DJ sound effect: #{contents}")
         # No lead-in: a stinger must start promptly to land under the voice.
         ignore(sfx_queue.push(request.create(contents)))
       end
+      file.remove("#{state_dir}/sfx.txt")
     end
   catch err do
     detail = redact_subhttp_uri("#{err}")

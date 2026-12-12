@@ -11,6 +11,7 @@ const source = readFileSync(new URL('../../tools/jamendo/pull.mjs', import.meta.
   .replace(/\nmain\(\)\.catch\([\s\S]*$/, '');
 
 interface ImporterApi {
+  config: { tags: string | null };
   decodeEntities(input: string): string;
   fetchWithRetry(url: string): Promise<{ ok: boolean }>;
   writeManifestAndCredits(manifest: unknown[]): Promise<void>;
@@ -20,9 +21,16 @@ interface ImporterApi {
 function importer(argv: string[] = [], overrides: Record<string, unknown> = {}) {
   const files = new Map<string, unknown>();
   const delays: number[] = [];
+  let diagnostic = '';
   const context = {
-    process: { argv: ['node', 'pull.mjs', '--out', '/library', ...argv], env: { JAMENDO_CLIENT_ID: 'fixture' } },
-    console, Buffer, URL, Error,
+    process: {
+      argv: ['node', 'pull.mjs', '--out', '/library', ...argv],
+      env: { JAMENDO_CLIENT_ID: 'fixture' },
+      platform: process.platform,
+      exit: (code: number) => { throw new Error(diagnostic || `exit ${code}`); },
+    },
+    console: { ...console, error: (message: string) => { diagnostic = message; } },
+    Buffer, URL, Error,
     join: posix.join,
     mkdir: async () => {},
     existsSync: (path: string) => files.has(path),
@@ -35,7 +43,7 @@ function importer(argv: string[] = [], overrides: Record<string, unknown> = {}) 
     NodeID3: { write: () => true },
     ...overrides,
   };
-  const api = vm.runInNewContext(source + '\n({ decodeEntities, fetchWithRetry, writeManifestAndCredits, downloadTrack })', context, { timeout: 1_000 }) as ImporterApi;
+  const api = vm.runInNewContext(source + '\n({ config, decodeEntities, fetchWithRetry, writeManifestAndCredits, downloadTrack })', context, { timeout: 1_000 }) as ImporterApi;
   return { ...api, files, delays };
 }
 
@@ -50,8 +58,16 @@ test('Jamendo rejects invalid numeric arguments before importing', { timeout: 5_
     for (const value of ['abc', '0', '-1', '1.5', 'Infinity']) {
       assert.throws(() => importer([`--${name}`, value]), new RegExp(`--${name}.*positive integer`));
     }
-    assert.throws(() => importer([`--${name}`]), new RegExp(`--${name}.*positive integer`));
+    assert.throws(() => importer([`--${name}`]), new RegExp(`--${name} requires a value`));
   }
+});
+
+test('Jamendo reports unknown, duplicate and positional arguments and accepts literal option-like values', { timeout: 5_000 }, () => {
+  assert.throws(() => importer(['--limitt', '3']), /Unknown option: --limitt/);
+  assert.throws(() => importer(['one']), /Unexpected argument: one/);
+  assert.throws(() => importer(['--limit=3', '--limit', '4']), /Duplicate option: --limit/);
+  assert.throws(() => importer(['--tags', '--chill']), /--tags requires a value/);
+  assert.equal(importer(['--tags=--chill']).config.tags, '--chill');
 });
 
 test('Jamendo retries temporary HTTP errors, but a permanent 404 fails once', { timeout: 5_000 }, async () => {
@@ -94,4 +110,22 @@ test('Jamendo publishes only tagged audio and cleans up a failed tag write', { t
   const result = await api.downloadTrack(track);
   assert.equal(result.skipped, false);
   assert.deepEqual([...api.files.keys()], ['/library/Artist/Album/Song.mp3']);
+});
+
+test('Jamendo preserves other tracks at both occupied paths and reserves names across workers', { timeout: 5_000 }, async () => {
+  const track = { id: 7, name: 'Song', artist_name: 'Artist', album_name: 'Album', audiodownload: 'fixture' };
+  const api = importer([], { NodeID3: {
+    read: () => ({ userDefinedText: [{ description: 'JAMENDO_ID', value: 'another-track' }] }),
+    write: () => true,
+  } });
+  api.files.set('/library/Artist/Album/Song.mp3', 'first');
+  api.files.set('/library/Artist/Album/Song [7].mp3', 'second');
+  const results = await Promise.all([
+    api.downloadTrack(track),
+    api.downloadTrack({ ...track, id: 8, name: 'Song [7]-1' }),
+  ]);
+  assert.equal(results[0].file, '/library/Artist/Album/Song [7]-1.mp3');
+  assert.equal(results[1].file, '/library/Artist/Album/Song [7]-1 [8].mp3');
+  assert.equal(api.files.get('/library/Artist/Album/Song.mp3'), 'first');
+  assert.equal(api.files.get('/library/Artist/Album/Song [7].mp3'), 'second');
 });

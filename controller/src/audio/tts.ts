@@ -47,7 +47,7 @@ function djPersonaTts(kind: string, persona?: any): any {
 
 // The engine asked for BEFORE resolveEngine()'s availability/key reroute, so a
 // resolve-time fallback shows in Stats as `fellBack` (#691).
-function requestedEngine(kind: string, personaTts: any): string {
+function requestedEngine(personaTts: any): string {
   if (personaTts && ENGINES.includes(personaTts.engine)) return personaTts.engine;
   return settings.get().tts?.defaultEngine || 'piper';
 }
@@ -185,7 +185,7 @@ function fallbackChain(primary: TtsTarget): RescueSlot[] {
 // as unknown here rather than as down.
 export function personaEngineKnownDown(): boolean {
   const personaTts = djPersonaTts('dj-speak');
-  const engine = requestedEngine('dj-speak', personaTts);
+  const engine = requestedEngine(personaTts);
   if (engine === 'remote' && !remoteTts.availabilityKnown()) return false;
   if ((engine === 'chatterbox' || engine === 'pocket-tts') && isHeavySidecar()) return false;
   return !engineUsable(engine, personaCloudProvider(personaTts));
@@ -409,6 +409,10 @@ export async function synthesizeSample(
   return speakWith(engine, sample, { speedScale: scale, language: language || '', soul: '', voiceStyle, lang, cloudModel: previewCloudModel, geminiModel, cloudVoiceSettings, fishSettings, signal }, personaTts);
 }
 
+function ttsErrorMessage(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
 // Experimental conversational renderer for all-Gemini lines. The broadcast
 // queue uses speak() per line until batching preserves each speaker's gain,
 // attribution and live-edge marker. This helper alone cannot provide those.
@@ -455,7 +459,7 @@ export async function speakExchange(
       kind, requested: 'gemini', chars: 0,
       text: 'Multi-speaker exchange failed', persona: 'Multi-Speaker',
       engine: 'gemini', fellBack: false,
-      ok: false, ms: Date.now() - started, error: (err as any).message,
+      ok: false, ms: Date.now() - started, error: ttsErrorMessage(err),
       t: new Date().toISOString(),
     });
     throw err;
@@ -485,7 +489,7 @@ export async function speak(
   // `persona` overrides the effective persona so the handoff mic-pass can voice
   // the outgoing DJ after the hour has flipped.
   const personaTts = djPersonaTts(kind, persona);
-  const requested = requestedEngine(kind, personaTts);
+  const requested = requestedEngine(personaTts);
   const primarySlot = resolveEngine(kind, personaTts);
   const primary = primarySlot.engine;
   // A pre-flight reroute onto the operator's configured fallback carries THAT
@@ -534,7 +538,7 @@ export async function speak(
     if (!chain.length) {
       recordTts({
         ...callBase, engine: primary, fellBack: primaryFellBack,
-        ok: false, ms: Date.now() - started, error: err.message,
+        ok: false, ms: Date.now() - started, error: ttsErrorMessage(err),
         t: new Date().toISOString(),
       });
       throw err;
@@ -543,7 +547,7 @@ export async function speak(
     let lastEngine = primary;
     for (const slot of chain) {
       const fallback = slot.engine;
-      console.error(`[tts] ${lastEngine} failed for kind=${kind}: ${lastErr.message} — falling back to ${fallback}`);
+      console.error(`[tts] ${lastEngine} failed for kind=${kind}: ${ttsErrorMessage(lastErr)} — falling back to ${fallback}`);
       try {
         // The persona's own tts is never forwarded to a rescue: a cloud persona
         // rerouted off a dead provider and rescued onto `cloud` would re-apply
@@ -565,7 +569,7 @@ export async function speak(
     // Every rescue failed too — record against the last engine attempted.
     recordTts({
       ...callBase, engine: lastEngine, fellBack: true,
-      ok: false, ms: Date.now() - started, error: lastErr.message,
+      ok: false, ms: Date.now() - started, error: ttsErrorMessage(lastErr),
       t: new Date().toISOString(),
     });
     throw lastErr;
@@ -621,7 +625,7 @@ export function describeRouting() {
   // is wrong — `fellBack` would report a fallback on a station where nothing
   // fell back at all.
   const personaTts = resolvePersonaVoiceSlot(persona?.tts || null, tts);
-  const requested = personaTts?.engine || tts.defaultEngine || 'piper';
+  const requested = requestedEngine(personaTts);
   const slot = resolveEngine('dj-speak', personaTts);   // any persona-voiced kind
   const engine = slot.engine;
   let voice: string | null = null;

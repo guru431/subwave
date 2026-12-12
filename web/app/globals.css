@@ -119,7 +119,6 @@
     --scrollbar: rgba(22, 20, 18, 0.25);
     --scrollbar-hover: rgba(22, 20, 18, 0.5);
     --drawer-shadow: -30px 0 60px -20px rgba(0, 0, 0, 0.15);
-    --grain-color: 0.4 0.35 0.3; /* feColorMatrix RGB triplet for paper grain */
     --grain-alpha: 0.4;
     --grain-blend: multiply;
     color-scheme: light;
@@ -199,7 +198,6 @@
         --scrollbar: rgba(236, 230, 220, 0.25);
         --scrollbar-hover: rgba(236, 230, 220, 0.5);
         --drawer-shadow: -30px 0 60px -20px rgba(0, 0, 0, 0.7);
-        --grain-color: 0.55 0.5 0.45;
         --grain-alpha: 0.25;
         --grain-blend: screen;
         /* Admin page deepens slightly in dark mode. */
@@ -222,7 +220,6 @@
     --scrollbar: rgba(236, 230, 220, 0.25);
     --scrollbar-hover: rgba(236, 230, 220, 0.5);
     --drawer-shadow: -30px 0 60px -20px rgba(0, 0, 0, 0.7);
-    --grain-color: 0.55 0.5 0.45;
     --grain-alpha: 0.25;
     --grain-blend: screen;
     --page-bg: color-mix(in oklab, var(--bg) 88%, var(--ink));
@@ -1844,12 +1841,19 @@ header.bs-masthead-lift {
     position: relative;
     isolation: isolate;
 }
-:root[data-theme="dark"] .bs-frame,
-:root:not([data-theme="light"]) .bs-frame {
+:root[data-theme="dark"] .bs-frame {
     box-shadow:
         0 0 0 1px var(--bg),
         0 30px 80px -30px rgba(0, 0, 0, 0.8),
         0 8px 24px -16px rgba(0, 0, 0, 0.6);
+}
+@media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) .bs-frame {
+        box-shadow:
+            0 0 0 1px var(--bg),
+            0 30px 80px -30px rgba(0, 0, 0, 0.8),
+            0 8px 24px -16px rgba(0, 0, 0, 0.6);
+    }
 }
 
 /* Station tabs — picking one retunes the embedded demo player. */

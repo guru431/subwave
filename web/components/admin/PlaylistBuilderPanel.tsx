@@ -278,6 +278,16 @@ export default function PlaylistBuilderPanel() {
   const toastTimer = useRef<number | null>(null);
   const lastMode = useRef<GenMode>('fresh');
   const generatingRef = useRef(false);
+  const mounted = useRef(false);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      if (hotTimer.current !== null) window.clearTimeout(hotTimer.current);
+      if (toastTimer.current !== null) window.clearTimeout(toastTimer.current);
+    };
+  }, []);
 
   // Header height and banners vary, so the frame top is measured and stretched
   // to the viewport bottom less the 24px gutter. The class-based calc() is only
@@ -302,6 +312,7 @@ export default function PlaylistBuilderPanel() {
   useDynamicStyle(frameRef, { height: frameH ? `${frameH}px` : null });
 
   const flash = useCallback((msg: string) => {
+    if (!mounted.current) return;
     setToast(msg);
     if (toastTimer.current) window.clearTimeout(toastTimer.current);
     toastTimer.current = window.setTimeout(() => setToast(''), 4200);

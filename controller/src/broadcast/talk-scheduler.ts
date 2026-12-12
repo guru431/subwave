@@ -346,9 +346,10 @@ export type TalkTickInput = {
   lastTalkBreakAt: number;
   // A segment already rendered and queued for the next boundary (age anchor
   // from queue's `_pendingVoice`), or null. It has NOT aired, so
-  // `lastTalkBreakAt` cannot see it (#1419). It blocks only while its queue life
-  // outlives the row's window AND the row has a retry minute left (#1539); rows
-  // with `minGapMs: 0` ignore it.
+  // `lastTalkBreakAt` cannot see it (#1419). In between-tracks mode it holds
+  // every row for its remaining queue life. Otherwise rows with `minGapMs: 0`
+  // ignore it, and other rows wait only when the pending clip outlives the
+  // window and the row has a retry minute left (#1539).
   pendingTalk: PendingTalk | null;
   // Resolved lazily, only for a row whose window is open and unfired.
   eligible: (kind: TalkKind) => boolean;

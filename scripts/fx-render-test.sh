@@ -594,7 +594,11 @@ clock.assign_new(sync="none", [music])
 thread.run(delay=30., fun() -> shutdown())
 LIQ
   local log duration
-  log=$(liq xdur.liq)
+  log=$(liq xdur.liq) || {
+    echo "XDUR FAIL — Liquidsoap run failed" >&2
+    printf '%s\n' "$log" >&2
+    return 1
+  }
   echo "$log" | grep -E "XDUR|rror" || true
   grep -q "XDUR: transition d=12.0" <<<"$log" \
     || { echo "XDUR FAIL — the outgoing track's duration stamp did not reach its transition"; return 1; }

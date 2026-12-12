@@ -341,24 +341,30 @@ export default function PersonasPanel() {
 
   // Avatar mutations update the local form too, so the basename round-trips
   // through any subsequent save.
-  const uploadAvatar = async (personaId: string, file: File) => {
+  const mutateAvatar = async (
+    personaId: string,
+    successMessage: string,
+    readDataUrl?: () => Promise<string>,
+  ) => {
     setUploadingId(personaId);
     try {
-      const dataUrl = await fileToAvatarDataUrl(file);
+      const init: RequestInit = readDataUrl
+        ? {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ dataUrl: await readDataUrl() }),
+          }
+        : { method: 'DELETE' };
       const j = await personaMutation.mutateAsync({
         path: `/personas/${encodeURIComponent(personaId)}/avatar`,
-        init: {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ dataUrl }),
-        },
+        init,
       }) as { avatar?: string };
-      const filename = j.avatar || '';
+      const filename = readDataUrl ? j.avatar || '' : '';
       const idx = getValues('personas').findIndex(p => p.id === personaId);
       if (idx !== -1) setValue(`personas.${idx}.avatar`, filename, { shouldDirty: true, shouldValidate: true });
       void queryClient.invalidateQueries({ queryKey: settingsKeys.all });
       setAvatarTick(t => t + 1);
-      notify.ok('avatar uploaded');
+      notify.ok(successMessage);
     } catch (e) {
       notify.err(errorMessage(e));
     } finally {
@@ -366,49 +372,12 @@ export default function PersonasPanel() {
     }
   };
 
-  const generateAvatar = async (personaId: string) => {
-    setUploadingId(personaId);
-    try {
-      const dataUrl = await fetchDicebearAvatar();
-      const j = await personaMutation.mutateAsync({
-        path: `/personas/${encodeURIComponent(personaId)}/avatar`,
-        init: {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ dataUrl }),
-        },
-      }) as { avatar?: string };
-      const filename = j.avatar || '';
-      const idx = getValues('personas').findIndex(p => p.id === personaId);
-      if (idx !== -1) setValue(`personas.${idx}.avatar`, filename, { shouldDirty: true, shouldValidate: true });
-      void queryClient.invalidateQueries({ queryKey: settingsKeys.all });
-      setAvatarTick(t => t + 1);
-      notify.ok('avatar generated');
-    } catch (e) {
-      notify.err(errorMessage(e));
-    } finally {
-      setUploadingId(null);
-    }
-  };
-
-  const clearAvatar = async (personaId: string) => {
-    setUploadingId(personaId);
-    try {
-      await personaMutation.mutateAsync({
-        path: `/personas/${encodeURIComponent(personaId)}/avatar`,
-        init: { method: 'DELETE' },
-      });
-      const idx = getValues('personas').findIndex(p => p.id === personaId);
-      if (idx !== -1) setValue(`personas.${idx}.avatar`, '', { shouldDirty: true, shouldValidate: true });
-      void queryClient.invalidateQueries({ queryKey: settingsKeys.all });
-      setAvatarTick(t => t + 1);
-      notify.ok('avatar removed');
-    } catch (e) {
-      notify.err(errorMessage(e));
-    } finally {
-      setUploadingId(null);
-    }
-  };
+  const uploadAvatar = (personaId: string, file: File) =>
+    mutateAvatar(personaId, 'avatar uploaded', () => fileToAvatarDataUrl(file));
+  const generateAvatar = (personaId: string) =>
+    mutateAvatar(personaId, 'avatar generated', fetchDicebearAvatar);
+  const clearAvatar = (personaId: string) =>
+    mutateAvatar(personaId, 'avatar removed');
 
   const removePromptPreset = (idx: number, id: string) => {
     removePromptFieldAt(idx);

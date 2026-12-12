@@ -57,9 +57,8 @@ export async function writeHandoff(
       }
       if (!stillNeeded()) return false;
       // Write-to-temp + rename so liquidsoap's poll never observes a
-      // half-written (or truncated-but-empty) file — its poll handlers read,
-      // DELETE, then check non-empty, so a poll landing mid-write would drop
-      // this handoff silently. rename(2) is atomic on the same volume.
+      // half-written (or truncated-but-empty) file — a poll landing mid-write
+      // could queue only part of the URI. rename(2) is atomic on the same volume.
       await writeFileAtomic(path, contents);
       return true;
     });

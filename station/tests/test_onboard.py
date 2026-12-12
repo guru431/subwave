@@ -462,6 +462,16 @@ def test_soul_over_the_cap_is_refused_not_truncated(api):
     assert calls == []
 
 
+@pytest.mark.parametrize("soul", [42, ["text"], {"text": "value"}, None])
+def test_non_string_soul_is_refused_before_any_api_call(monkeypatch, capsys, soul):
+    def unexpected_call(*args, **kwargs):
+        pytest.fail("invalid soul reached the station API")
+
+    monkeypatch.setattr(onboard, "call", unexpected_call)
+    assert onboard.patch_persona(PATCH_ENV, "p_ru", {"soul": soul}) == 1
+    assert "soul должен быть строкой" in capsys.readouterr().err
+
+
 def test_bad_frequency_is_refused(api):
     calls, answers = api
     answers[("GET", "/settings")] = (200, ROSTER)

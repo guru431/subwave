@@ -1,8 +1,9 @@
 // Run-record accumulation + reporting for llm-bench. JSON is flushed after
 // every record so a Ctrl-C or crash still leaves a usable report on disk.
 
-import { writeFileSync, mkdirSync } from 'node:fs';
+import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
+import { writeFileAtomicSync } from '../../src/util/atomic-file.js';
 
 export type Outcome = 'ok' | 'violation' | 'thrown' | 'skipped';
 
@@ -41,7 +42,7 @@ export class Reporter {
   }
 
   flush() {
-    writeFileSync(this.outPath, JSON.stringify({ meta: this.meta, records: this.records }, null, 1));
+    writeFileAtomicSync(this.outPath, JSON.stringify({ meta: this.meta, records: this.records }, null, 1));
   }
 
   printSummary() {

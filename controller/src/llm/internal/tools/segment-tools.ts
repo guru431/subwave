@@ -18,7 +18,8 @@
 // boot), so all of them run behind a hard timeout + try/catch — a slow or
 // throwing skill degrades to "no data" rather than hanging the tick. The
 // network-heavy built-ins (web-search, news RSS, on-this-day) must finish within
-// the timeout or that tick simply yields no segment.
+// the timeout or that tick simply yields no segment. Station-provided network
+// calls abort at the deadline. Custom work can observe services.signal.
 
 import { tool } from 'ai';
 import { z } from 'zod';
@@ -36,7 +37,6 @@ export function buildSegmentTools(
   caps: any[],
   { onResult }: { onResult?: (kind: string, data: any) => void } = {},
 ) {
-  const services = buildStationServices();
   const tools: any = {};
 
   for (const cap of caps as any[]) {
@@ -57,8 +57,7 @@ export function buildSegmentTools(
       execute: async (input: any) => {
         let data: any;
         try {
-          const p = Promise.resolve(cap.toolFn(ctx, state, services, cap.config, input || {}));
-          data = await withTimeout(p, 8000);
+          data = await runTool(cap, ctx, state, input || {});
         } catch (err: any) {
           data = { error: err?.message || String(err) };
         }
@@ -84,10 +83,8 @@ export function buildSegmentTools(
 // defaults ({} — the agent-steerable `inputs` params are a tool-loop nicety).
 export async function fetchSegmentData(cap: any, ctx: any, state: any): Promise<any> {
   if (typeof cap?.toolFn !== 'function') return null;
-  const services = buildStationServices();
   try {
-    const p = Promise.resolve(cap.toolFn(ctx, state, services, cap.config, {}));
-    return await withTimeout(p, 8000);
+    return await runTool(cap, ctx, state, {});
   } catch (err: any) {
     return { error: err?.message || String(err) };
   }
@@ -109,11 +106,38 @@ export function dataBlock(data: unknown) {
   return `\n\nSource data for this segment (write only from this and the current moment — do not invent facts):\n${body}`;
 }
 
-// Resolve `p`, or reject after `ms` — keeps any skill's tool.mjs from stalling
-// the segment tick indefinitely.
-function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
-  return new Promise<T>((res, rej) => {
-    const t = setTimeout(() => rej(new Error(`tool timed out after ${ms}ms`)), ms);
-    p.then(v => { clearTimeout(t); res(v); }, e => { clearTimeout(t); rej(e); });
+const TOOL_TIMEOUT_MS = 8_000;
+// In-process custom JavaScript can keep working after the signal. Stop
+// starting new work for that tool until its timed-out calls actually settle.
+const unsettledTimeouts = new WeakMap<object, number>();
+
+async function runTool(cap: any, ctx: any, state: any, input: any): Promise<any> {
+  const toolFn = cap.toolFn;
+  if (unsettledTimeouts.has(toolFn)) throw new Error('previous tool call is still running after timeout');
+
+  const controller = new AbortController();
+  let timedOut = false;
+  let deadline: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    deadline = setTimeout(() => {
+      const error = new Error(`tool timed out after ${TOOL_TIMEOUT_MS}ms`);
+      timedOut = true;
+      unsettledTimeouts.set(toolFn, (unsettledTimeouts.get(toolFn) ?? 0) + 1);
+      reject(error);
+      controller.abort(error);
+    }, TOOL_TIMEOUT_MS);
   });
+  const work = Promise.resolve().then(() =>
+    toolFn.call(cap, ctx, state, buildStationServices(controller.signal), cap.config, input)
+  ).finally(() => {
+    if (!timedOut) return;
+    const remaining = (unsettledTimeouts.get(toolFn) ?? 1) - 1;
+    if (remaining === 0) unsettledTimeouts.delete(toolFn);
+    else unsettledTimeouts.set(toolFn, remaining);
+  });
+  try {
+    return await Promise.race([work, timeout]);
+  } finally {
+    clearTimeout(deadline);
+  }
 }

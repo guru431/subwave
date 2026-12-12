@@ -174,10 +174,9 @@ export const UNKNOWN_TRACK_PRIORITY = -1;
 export interface StemCacheDir {
   dir: string;
   mtimeMs: number;
-  // null when the priority could not be resolved AT ALL (the library DB was
-  // closed or the query threw). Not the same as UNKNOWN_TRACK_PRIORITY: this
-  // means "no answer", and an all-null input degrades to plain mtime LRU,
-  // i.e. exactly the pre-#1622 sweep.
+  // null when the priority could not be resolved (the DB was closed or the
+  // query threw). Eviction puts these in the same tier as unknown tracks,
+  // ahead of known tracks. An all-null input uses plain mtime LRU.
   priority: number | null;
 }
 

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import Masthead from '@/components/landing/Masthead';
@@ -25,7 +25,7 @@ export default function Error({
   reset: () => void;
 }) {
   const router = useRouter();
-  const [retrying, setRetrying] = useState(false);
+  const [retrying, startRetry] = useTransition();
 
   useEffect(() => {
     // Server-thrown errors arrive with their message stripped in production, so
@@ -34,9 +34,10 @@ export default function Error({
   }, [error]);
 
   function retry() {
-    setRetrying(true);
-    router.refresh();
-    reset();
+    startRetry(() => {
+      router.refresh();
+      reset();
+    });
   }
 
   return (

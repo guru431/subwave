@@ -75,14 +75,14 @@ function mmdd(d: Date) {
   };
 }
 
-export async function fetchOnThisDay(date = new Date()): Promise<CuriosityItem[]> {
+export async function fetchOnThisDay(date = new Date(), signal?: AbortSignal): Promise<CuriosityItem[]> {
   const { mm, dd, iso } = mmdd(date);
   if (onThisDayCache && onThisDayCache.date === iso
       && Date.now() - onThisDayCache.fetchedAt < ON_THIS_DAY_TTL_MS) {
     return onThisDayCache.items;
   }
   const url = `https://api.wikimedia.org/feed/v1/wikipedia/en/onthisday/events/${mm}/${dd}`;
-  const res = await fetch(url, { headers: { 'user-agent': USER_AGENT } });
+  const res = await fetch(url, { headers: { 'user-agent': USER_AGENT }, signal });
   if (!res.ok) throw new Error(`Wikipedia on-this-day HTTP ${res.status}`);
   const data = await res.json() as any;
   const events = Array.isArray(data?.events) ? data.events : [];

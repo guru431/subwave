@@ -23,12 +23,15 @@ export default function SignInForm({ onSubmit }: SignInFormProps) {
     if (!user || !pass || busy) return;
     setBusy(true);
     setErr(null);
-    const res = await onSubmit(user, pass);
-    // On success the gate swaps this form out; only handle failure here.
-    if (res && !res.ok) {
+    try {
+      const res = await onSubmit(user, pass);
+      // On success the gate swaps this form out.
+      if (res.ok) return;
       setErr(res.error || 'sign-in failed');
-      setBusy(false);
+    } catch {
+      setErr('sign-in failed. Try again.');
     }
+    setBusy(false);
   };
 
   return (

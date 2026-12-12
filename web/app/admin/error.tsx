@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { Card } from '@/components/admin/ui';
 import { Button } from '@/components/ui/button';
@@ -20,7 +20,7 @@ export default function AdminError({
   reset: () => void;
 }) {
   const router = useRouter();
-  const [retrying, setRetrying] = useState(false);
+  const [retrying, startRetry] = useTransition();
 
   useEffect(() => {
     console.error('[subwave] admin panel error', error.digest ?? '', error);
@@ -46,13 +46,12 @@ export default function AdminError({
         <Button
           variant="accent"
           size="sm"
-          onClick={() => {
+          onClick={() => startRetry(() => {
             // Re-run the server render AND clear the boundary: reset alone
             // re-renders the same failed tree.
-            setRetrying(true);
             router.refresh();
             reset();
-          }}
+          })}
           disabled={retrying}
         >
           {retrying ? 'Retrying…' : 'Retry panel'}

@@ -100,9 +100,11 @@ class ChatterboxWorker {
 
   handleMessage(msg: any) {
     if (msg.ready) {
+      if (!this.proc || !this.readyResolve) return;
       this.ready = true;
       if (this.readyTimer) clearTimeout(this.readyTimer);
-      this.readyResolve?.();
+      this.readyResolve();
+      this.readyResolve = this.readyReject = null;
       return;
     }
     if (msg.fatal) {
@@ -119,9 +121,18 @@ class ChatterboxWorker {
   }
 
   failReady(err: Error) {
-    if (this.ready) return;
+    if (!this.readyReject) return;
     if (this.readyTimer) clearTimeout(this.readyTimer);
-    this.readyReject?.(err);
+    this.readyReject(err);
+    this.readyResolve = this.readyReject = null;
+    // A failed model load must release the worker before the next speak retries.
+    this.reap();
+  }
+
+  reap() {
+    const proc = this.proc;
+    this.proc = null;
+    if (proc && proc.exitCode === null && proc.signalCode === null) proc.kill('SIGTERM');
   }
 
   onExit(code: number | null, signal: NodeJS.Signals | null) {
@@ -171,7 +182,7 @@ async function ensureWorker(): Promise<ChatterboxWorker> {
 export function stop(): void {
   const w = worker;
   worker = null;
-  w?.proc?.kill('SIGTERM');
+  w?.reap();
 }
 
 // `voice` is a reference-WAV filename, not a voice id. Resolved against the

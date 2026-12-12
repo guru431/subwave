@@ -329,7 +329,10 @@ export async function load() {
   let stored: any = {};
   if (existsSync(SETTINGS_PATH)) {
     try {
-      stored = JSON.parse(await readFile(SETTINGS_PATH, 'utf8'));
+      const parsed = JSON.parse(await readFile(SETTINGS_PATH, 'utf8'));
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        stored = parsed;
+      }
     } catch {}
   }
 
@@ -1786,7 +1789,10 @@ export async function update(patch) {
       }
     }
     if (t.pocketTts !== undefined) {
-      const pt = t.pocketTts || {};
+      if (t.pocketTts === null || typeof t.pocketTts !== 'object' || Array.isArray(t.pocketTts)) {
+        throw new Error('tts.pocketTts must be an object');
+      }
+      const pt = t.pocketTts;
       if (pt.voice !== undefined) {
         const v = String(pt.voice).trim();
         // Built-in id OR shared-folder .wav filename (issue #213).
@@ -1799,7 +1805,10 @@ export async function update(patch) {
       }
     }
     if (t.gemini !== undefined) {
-      const gm = t.gemini || {};
+      if (t.gemini === null || typeof t.gemini !== 'object' || Array.isArray(t.gemini)) {
+        throw new Error('tts.gemini must be an object');
+      }
+      const gm = t.gemini;
       if (gm.model !== undefined) {
         // '' is meaningful and allowed: it means "use the engine's fallback
         // chain", which is how a station that never chose a model should read.
@@ -1836,7 +1845,10 @@ export async function update(patch) {
       }
     }
     if (t.cloud !== undefined) {
-      const c = t.cloud || {};
+      if (t.cloud === null || typeof t.cloud !== 'object' || Array.isArray(t.cloud)) {
+        throw new Error('tts.cloud must be an object');
+      }
+      const c = t.cloud;
       const savedCloudProvider = next.tts.cloud.provider;
       if (c.enabled !== undefined) {
         next.tts.cloud.enabled = !!c.enabled;

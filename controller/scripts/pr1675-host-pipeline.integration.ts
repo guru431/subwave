@@ -179,21 +179,33 @@ function writeSyntheticAutoPlaylist() {
   ].join('\n'));
 }
 
-mkdirSync(STATE_DIR, { recursive: true });
-mkdirSync(join(STATE_DIR, 'skills', skillKind), { recursive: true });
-writeFileSync(join(STATE_DIR, 'skills', skillKind, 'SKILL.md'), [
-  '---',
-  `name: ${skillKind}`,
-  'cooldown: 0',
-  '---',
-  'Say one short deterministic sentence about this isolated validation.',
-  '',
-].join('\n'));
+function failIntegration(err: unknown): never {
+  const detail = err instanceof Error ? err.stack || err.message : String(err);
+  console.error('PR1675_INTEGRATION_FAILED', detail);
+  try {
+    writeFileSync(join(STATE_DIR, `pr1675-integration-phase${phase}-failed.txt`), detail);
+  } catch (writeErr) {
+    console.error('Could not write PR1675 failure marker:', writeErr);
+  }
+  process.exit(1);
+}
 
-const settings = await import('../src/settings.js');
-await settings.load();
+async function prepareState() {
+  mkdirSync(STATE_DIR, { recursive: true });
+  mkdirSync(join(STATE_DIR, 'skills', skillKind), { recursive: true });
+  writeFileSync(join(STATE_DIR, 'skills', skillKind, 'SKILL.md'), [
+    '---',
+    `name: ${skillKind}`,
+    'cooldown: 0',
+    '---',
+    'Say one short deterministic sentence about this isolated validation.',
+    '',
+  ].join('\n'));
 
-if (phase === 1) {
+  const settings = await import('../src/settings.js');
+  await settings.load();
+  if (phase !== 1) return settings;
+
   const template = settings.get().personas[0];
   // Silent at ordinary cron ticks. Phase 1 temporarily raises the host to
   // aggressive only around direct agenticTick calls, keeping every model run
@@ -229,10 +241,12 @@ if (phase === 1) {
   await settings.ensureLiquidsoapSettingsFile();
   writeSyntheticAutoPlaylist();
   writeFileSync(join(STATE_DIR, 'pr1675-broadcast-can-start'), new Date().toISOString());
+  return settings;
 }
 
+const settings = await prepareState().catch(failIntegration);
 const monitor = startStateMonitor();
-await import('../src/server.js');
+await import('../src/server.js').catch(failIntegration);
 
 const session = await import('../src/broadcast/session.js');
 const { queue } = await import('../src/broadcast/queue.js');
@@ -664,7 +678,5 @@ try {
   requestAgent.run = realRequestRun;
   (queue as any)._speak = realSpeak;
   monitor.stop();
-  console.error('PR1675_INTEGRATION_FAILED', err instanceof Error ? err.stack : err);
-  writeFileSync(join(STATE_DIR, `pr1675-integration-phase${phase}-failed.txt`), String(err instanceof Error ? err.stack : err));
-  process.exit(1);
+  failIntegration(err);
 }

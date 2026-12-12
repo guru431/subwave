@@ -8,9 +8,13 @@
 // that unhandled 'error' — so reaching the assertions is most of the proof.
 
 import assert from 'node:assert/strict';
+import childProcess, { type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { EventEmitter } from 'node:events';
 import { mkdtempSync, rmSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { PassThrough } from 'node:stream';
 import test from 'node:test';
 
 const root = mkdtempSync(join(tmpdir(), 'subwave-spawn-'));
@@ -59,4 +63,47 @@ test('a second attempt still rejects cleanly rather than wedging', async () => {
   // speak(), so the failure has to be repeatable.
   await assert.rejects(() => kokoro.speak('again'));
   await assert.rejects(() => kokoro.speak('and again'));
+});
+
+test('a Chatterbox worker that never becomes ready is terminated before retry', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+
+  const firstSpawned = Promise.withResolvers<void>();
+  const secondSpawned = Promise.withResolvers<void>();
+  const killed: Array<NodeJS.Signals | number | undefined> = [];
+  let spawnCount = 0;
+  t.mock.method(childProcess, 'spawn', (): ChildProcessWithoutNullStreams => {
+    const proc = Object.assign(new EventEmitter(), {
+      stdin: new PassThrough(),
+      stdout: new PassThrough(),
+      stderr: new PassThrough(),
+      exitCode: null,
+      signalCode: null,
+      kill(signal?: NodeJS.Signals | number) {
+        killed.push(signal);
+        queueMicrotask(() => proc.emit('exit', null, signal));
+        return true;
+      },
+    });
+    (spawnCount++ === 0 ? firstSpawned : secondSpawned).resolve();
+    return proc as unknown as ChildProcessWithoutNullStreams;
+  });
+  syncBuiltinESMExports();
+  t.after(() => {
+    chatterbox.stop();
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+  });
+
+  const first = assert.rejects(chatterbox.speak('first'), /worker ready timeout/);
+  await firstSpawned.promise;
+  t.mock.timers.tick(120_000);
+  await first;
+  assert.deepEqual(killed, ['SIGTERM']);
+
+  const second = assert.rejects(chatterbox.speak('second'), /worker ready timeout/);
+  await secondSpawned.promise;
+  t.mock.timers.tick(120_000);
+  await second;
+  assert.deepEqual(killed, ['SIGTERM', 'SIGTERM']);
 });

@@ -27,7 +27,10 @@ export function TalkRehearsal({ adminFetch, timezone }: { adminFetch: AdminFetch
   const [displayZone, setDisplayZone] = useState(timezone);
   const rehearse = useAdminMutation<Rehearsal, URLSearchParams>({
     adminFetch,
-    request: (query, fetcher) => adminJson(fetcher, `/dj/talk-rehearsal?${query}`),
+    request: (query, fetcher) => {
+      // admin-query-imperative: talk-rehearsal
+      return adminJson(fetcher, `/dj/talk-rehearsal?${query}`);
+    },
     toastOnError: false,
   });
   const start = () => {

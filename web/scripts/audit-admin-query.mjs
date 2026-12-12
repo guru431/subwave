@@ -102,9 +102,16 @@ const defaultOwnershipRegistry = [
   },
 ];
 
-const ownershipRegistry = ownershipPath === null
-  ? defaultOwnershipRegistry
-  : JSON.parse(fs.readFileSync(ownershipPath, 'utf8'));
+let ownershipRegistry = defaultOwnershipRegistry;
+if (ownershipPath !== null) {
+  try {
+    ownershipRegistry = JSON.parse(fs.readFileSync(ownershipPath, 'utf8'));
+    if (!Array.isArray(ownershipRegistry)) throw new Error('expected a JSON array');
+  } catch (error) {
+    console.error(`cannot read ownership registry: ${error.message}`);
+    process.exit(2);
+  }
+}
 
 // Browser-only/one-shot reads that deliberately do not belong in Query. Every
 // entry validates the exact callee, HTTP method, and endpoint (or controlled
@@ -165,6 +172,14 @@ const allowed = new Map([
     ['generation-job-start', { callee: 'rawFetcher', method: 'POST', path: /^\/playlists\/generate\/jobs$/ }],
     ['generation-sync-fallback', { callee: 'rawFetcher', method: 'POST', path: /^\/playlists\/generate$/ }],
     ['generation-job-poll', { callee: 'rawFetcher', method: 'GET', path: /^\/playlists\/generate\/jobs\/\$\{\}$/ }],
+  ])],
+  ['library/LibraryMaintenance.tsx', new Map([
+    ['reconcile-preview-download', {
+      callee: 'adminResponse', method: 'GET', path: /^\/library\/reconcile\/preview\?download=1$/,
+    }],
+  ])],
+  ['schedule/TalkRehearsal.tsx', new Map([
+    ['talk-rehearsal', { callee: 'adminJson', method: 'GET', path: /^\/dj\/talk-rehearsal\?\$\{\}$/ }],
   ])],
   ['settings/LibrarySection.tsx', new Map([
     ['locca-discovery-probe', {

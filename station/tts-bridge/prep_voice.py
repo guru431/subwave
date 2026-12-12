@@ -15,6 +15,7 @@
 `CHATTERBOX_VOICES_URL` (библиотека голосов, `http://<gpu-host>:4123/voices`).
 """
 import argparse
+import http.client
 import json
 import os
 import re
@@ -186,17 +187,22 @@ def speak(text: str, voice: str, dst: Path, attempts: int = 3) -> None:
         t0 = time.time()
         try:
             with urllib.request.urlopen(req, timeout=300) as r:
-                dst.write_bytes(r.read())
+                audio = r.read()
         except urllib.error.HTTPError as exc:
             if exc.code < 500 or attempt == attempts:
                 raise
             print(f"  попытка {attempt} сорвалась ({exc.code}), жду 15 с")
-            time.sleep(15)
-            continue
-        with wave.open(str(dst)) as w:
-            dur = w.getnframes() / w.getframerate()
-        print(f"  синтез {time.time() - t0:.1f}c, звук {dur:.1f}c -> {dst.name}")
-        return
+        except (OSError, http.client.HTTPException) as exc:
+            if attempt == attempts:
+                raise
+            print(f"  попытка {attempt} сорвалась ({exc}), жду 15 с")
+        else:
+            dst.write_bytes(audio)
+            with wave.open(str(dst)) as w:
+                dur = w.getnframes() / w.getframerate()
+            print(f"  синтез {time.time() - t0:.1f}c, звук {dur:.1f}c -> {dst.name}")
+            return
+        time.sleep(15)
 
 
 def main(argv=None) -> int:

@@ -63,6 +63,7 @@ import type {
   ReactNode,
   RefObject,
 } from "react";
+import { toast } from "sonner";
 import {
   Children,
   createContext,
@@ -80,7 +81,7 @@ const convertBlobUrlToDataUrl = async (url: string): Promise<string | null> => {
     const blob = await response.blob();
     // FileReader uses callback-based API, wrapping in Promise is necessary
     // oxlint-disable-next-line eslint-plugin-promise(avoid-new)
-    return new Promise((resolve) => {
+    return await new Promise((resolve) => {
       const reader = new FileReader();
       // oxlint-disable-next-line eslint-plugin-unicorn(prefer-add-event-listener)
       reader.onloadend = () => resolve(reader.result as string);
@@ -477,7 +478,7 @@ export type PromptInputProps = Omit<
   maxFiles?: number;
   maxFileSize?: number; // bytes
   onError?: (err: {
-    code: "max_files" | "max_file_size" | "accept";
+    code: "max_files" | "max_file_size" | "accept" | "attachment_read";
     message: string;
   }) => void;
   onSubmit: (
@@ -819,34 +820,30 @@ export const PromptInput = ({
       event.preventDefault();
 
       const form = event.currentTarget;
+      const readText = () => (new FormData(form).get("message") as string) || "";
       const text = usingProvider
         ? controller.textInput.value
-        : (() => {
-            const formData = new FormData(form);
-            return (formData.get("message") as string) || "";
-          })();
-
-      // Reset immediately after capturing text, or typing during the async
-      // blob conversion is lost.
-      if (!usingProvider) {
-        form.reset();
-      }
+        : readText();
 
       try {
-        const convertedFiles: FileUIPart[] = await Promise.all(
+        const convertedFiles = await Promise.all(
           files.map(async ({ id: _id, ...item }) => {
             if (item.url?.startsWith("blob:")) {
               const dataUrl = await convertBlobUrlToDataUrl(item.url);
-              // Conversion failed — keep the original blob URL.
-              return {
-                ...item,
-                url: dataUrl ?? item.url,
-              };
+              return dataUrl === null ? null : { ...item, url: dataUrl };
             }
             return item;
           })
         );
+        if (!convertedFiles.every((file) => file !== null)) {
+          const message = "Could not read an attachment. Remove it or attach it again.";
+          if (onError) onError({ code: "attachment_read", message });
+          else toast.error(message);
+          return;
+        }
 
+        // Keep any text entered while attachments were being read.
+        if (!usingProvider && readText() === text) form.reset();
         const result = onSubmit({ files: convertedFiles, text }, event);
 
         if (result instanceof Promise) {
@@ -869,7 +866,7 @@ export const PromptInput = ({
         // Don't clear on error — the user may want to retry.
       }
     },
-    [usingProvider, controller, files, onSubmit, clear]
+    [usingProvider, controller, files, onSubmit, onError, clear]
   );
 
   const inner = (

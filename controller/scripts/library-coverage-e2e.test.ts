@@ -38,6 +38,7 @@ const TOTAL_SONGS = ALBUMS * SONGS_PER_ALBUM;
 
 let calls: Record<string, number> = {};
 let navidromeDown = false;
+let catalogueMode: 'complete' | 'empty' | 'incomplete' = 'complete';
 
 function resetCalls() { calls = {}; }
 const callsTotal = () => Object.values(calls).reduce((a, b) => a + b, 0);
@@ -55,8 +56,8 @@ navi.get('/rest/:endpoint', (req, res) => {
   if (ep === 'getAlbumList2') {
     const offset = Number(req.query.offset ?? 0);
     // One page, then an empty page to end the walk — the real pagination shape.
-    const album = offset > 0 ? [] : Array.from({ length: ALBUMS }, (_, i) => ({
-      id: `al${i}`, name: `Album ${i}`, artist: `Artist ${i}`, year: 1990 + i,
+    const album = offset > 0 || catalogueMode === 'empty' ? [] : Array.from({ length: ALBUMS }, (_, i) => ({
+      id: `al${i}`, name: `Album ${i}`, artist: `Artist ${i}`, year: 1990 + i, songCount: SONGS_PER_ALBUM,
     }));
     return res.json(subsonic({ albumList2: { album } }));
   }
@@ -66,7 +67,7 @@ navi.get('/rest/:endpoint', (req, res) => {
       album: {
         id, name: `Album ${id}`, artist: `Artist ${id}`, year: 1994,
         isCompilation: false,
-        song: Array.from({ length: SONGS_PER_ALBUM }, (_, i) => ({
+        song: Array.from({ length: id === 'al0' && catalogueMode === 'incomplete' ? 1 : SONGS_PER_ALBUM }, (_, i) => ({
           id: `${id}-s${i}`, title: `Song ${i}`, artist: `Artist ${id}`,
           album: `Album ${id}`, albumId: id, duration: 180, suffix: 'mp3',
         })),
@@ -290,6 +291,24 @@ test('a later successful count clears the error', async () => {
   const done = await waitForScan();
   assert.equal(done.scanError, null, 'a good count must clear the previous failure');
   assert.equal(done.total, TOTAL_SONGS);
+});
+
+test('empty and incomplete responses preserve the last good count and its persisted stamp', async () => {
+  const stored = readFileSync(COUNT_FILE, 'utf8');
+  const previous = JSON.parse(stored);
+  for (const mode of ['empty', 'incomplete'] as const) {
+    catalogueMode = mode;
+    try {
+      await req('/library/coverage/refresh', { method: 'POST' });
+      const after = await waitForScan();
+      assert.match(after.scanError, mode === 'empty' ? /returned no tracks/i : /incomplete.*album al0/i);
+      assert.equal(after.total, previous.total);
+      assert.equal(after.scannedAt, previous.scannedAt);
+      assert.equal(readFileSync(COUNT_FILE, 'utf8'), stored);
+    } finally {
+      catalogueMode = 'complete';
+    }
+  }
 });
 
 // --- the admin gate still applies -----------------------------------------

@@ -46,6 +46,7 @@ assert.equal(bedWanted(3_000, 0, OPTS), true);
 
 // A negative/garbage onset is nonsense — treat as unknown, don't propagate it.
 assert.equal(rampBudgetMs({ vocalRanges: [{ startMs: -1 }] }), null);
+assert.equal(rampBudgetMs({ vocalRanges: [{ startMs: NaN }, { startMs: -1 }, { startMs: 9_000 }] }), 9_000);
 
 // No track at all.
 assert.equal(rampBudgetMs(null), null);

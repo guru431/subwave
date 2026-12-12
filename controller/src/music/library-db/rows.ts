@@ -4,6 +4,13 @@
 
 import type { MoodPoolRecord, MoodPoolRow, EnergyPoolRecord, EnergyPoolRow, TrackKeyRange, TrackOutro, TrackPaceSpan, TrackRecord, TrackRow, TrackSection } from './types.js';
 
+// Both columns are independent evidence. A row awaiting the #1418 re-walk
+// still carries the result of the original compilation check.
+function composeYearUntrusted({ is_compilation, era_untrusted }: Pick<TrackRow, 'is_compilation' | 'era_untrusted'>): boolean | null {
+  if (is_compilation === 1 || era_untrusted === 1) return true;
+  return is_compilation == null && era_untrusted == null ? null : false;
+}
+
 export function rowToTrack(row: TrackRow): TrackRecord {
   return {
     id: row.id,
@@ -18,12 +25,7 @@ export function rowToTrack(row: TrackRow): TrackRecord {
     originalYearCheckedAt: row.original_year_checked_at ?? null,
     isCompilation: row.is_compilation == null ? null : !!row.is_compilation,
     eraUntrusted: row.era_untrusted == null ? null : !!row.era_untrusted,
-    // The composed answer every era consumer reads. OR, not COALESCE: the two
-    // columns are independent evidence and either alone is enough. A row not yet
-    // re-walked since the #1418 migration behaves exactly as it did under #842.
-    yearUntrusted: (row.is_compilation === 1 || row.era_untrusted === 1)
-      ? true
-      : (row.is_compilation == null && row.era_untrusted == null ? null : false),
+    yearUntrusted: composeYearUntrusted(row),
     genres: row.genres ? safeParseArray(row.genres) : [],
     genre: row.genre,
     durationSec: row.duration_sec,
@@ -213,8 +215,7 @@ export function rowToEnergyPool(row: EnergyPoolRow): EnergyPoolRecord {
     ...rowToMoodPool(row),
     originalYear: row.original_year ?? null,
     isCompilation: row.is_compilation == null ? null : !!row.is_compilation,
-    yearUntrusted: (row.is_compilation === 1 || row.era_untrusted === 1)
-      ? true : (row.is_compilation == null && row.era_untrusted == null ? null : false),
+    yearUntrusted: composeYearUntrusted(row),
     audioMoods: row.audio_moods ? safeParseArray(row.audio_moods) : [],
     bpm: row.bpm ?? null, musicalKey: row.musical_key ?? null,
     introMs: row.intro_ms ?? null, loudnessLufs: row.loudness_lufs ?? null,
