@@ -58,17 +58,28 @@ Navidrome — на debian (`<debian-host>`). Собственные образы
 `station/tools/push-to-station.sh` ([controller-changes.md](controller-changes.md),
 «Доставка ревизии»), руками он не правится.
 
-**1. Три своих образа — до всего остального.** У `controller`, `web` и `room` в override
-стоит `pull_policy: never`: из реестра их не взять, и без них `up -d` падает
-(`controller` и `web` вдобавок пытаются собраться по `build:` апстрима из каталога стека,
-где исходников нет). Собираются из `<репозиторий>` под сторожем памяти, тег — ровно тот,
-что в `image:` у [override](../deploy/docker-compose.override.yml):
+**1. Соберите пять локальных образов.** Для этих сервисов в
+[docker-compose.override.yml](../deploy/docker-compose.override.yml) указано
+`pull_policy: never`. До запуска стека соберите образы из корня клона. Теги должны
+совпадать с полями `image` в той же ревизии файла.
 
 | Образ | Как собрать |
 |---|---|
-| `subwave-controller:<версия>-ru` | [controller-changes.md](controller-changes.md), «Сборка образа под сторожем памяти» |
-| `subwave-web:<версия>-ru` | [web-changes.md](web-changes.md), «Сборка» |
-| `subwave-room:2` | [room/README.md](../room/README.md), «Сборка» (только `docker build`, подъём — ниже) |
+| `subwave-controller:<версия>-ru` | [Сборка контроллера под сторожем памяти](controller-changes.md#сборка-образа-под-сторожем-памяти) |
+| `subwave-web:<версия>-ru` | [Сборка веб-приложения](web-changes.md#сборка) |
+| `subwave-broadcast:<версия>-ru` | Liquidsoap и Icecast, команда ниже |
+| `subwave-analyzer:<версия>-ru` | Анализ звука, команда ниже для базовой сборки |
+| `subwave-room:2` | [Сборка комнаты](../room/README.md#сборка) (только `docker build`, запуск — ниже) |
+
+```bash
+bash station/tools/guarded.sh sudo docker build -f docker/Dockerfile.broadcast -t subwave-broadcast:1.17.0-ru .
+bash station/tools/guarded.sh sudo docker build -f docker/Dockerfile.analyzer -t subwave-analyzer:1.17.0-ru .
+```
+
+Для базовой сборки оставьте `ANALYZER_HEAVY` пустым. Если задать эту переменную,
+понадобится [образ с CLAP и Demucs](controller-changes.md#сборка) с тегом
+`subwave-analyzer-heavy:1.17.0-ru` и аргументами сборки
+`--build-arg WITH_CLAP=1 --build-arg WITH_DEMUCS=1`.
 
 **2. Каталог стека.** Override ждёт рядом с собой три вещи: `caddy/Caddyfile`, каталог
 `piper-voices/` и `.env`. Без Caddyfile Docker создаст на его месте **каталог**, и Caddy
@@ -651,8 +662,7 @@ curl -u "$ADMIN_USER:$ADMIN_PASS" -X POST http://<station-host>:7700/api/library
 **Интерфейс плеера переведён своим образом `web`** (2026-09-20). i18n у subwave нет
 вовсе — ни каталога переводов, ни языковой настройки: `locale` принимает только
 `en-GB`/`en-US` и управляет форматом времени, а строки лежат прямо в компонентах.
-Поэтому `web` собирается из форка — апстримный тег и наши коммиты поверх, остальные
-контейнеры остаются апстримными; порядок сборки, что переведено и что намеренно нет —
+Поэтому образ `web` собирается из форка. Порядок сборки и границы перевода описаны
 в [`web-changes.md`](web-changes.md).
 Английскими остаются названия треков и исполнителей, имена клавиш и теги коллекции.
 Админка (`/admin`) не переводилась — ей пользуется один человек и только при настройке.
