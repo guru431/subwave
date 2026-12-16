@@ -3,7 +3,7 @@
 // never the listener provenance or requested music.
 
 import assert from 'node:assert/strict';
-import { after, beforeEach, test } from 'node:test';
+import { after, beforeEach, mock, test } from 'node:test';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -47,6 +47,10 @@ function deferred<T>() {
 
 const realRequestRun = requestAgent.run;
 
+// Only the in-memory request and its writer matter here. Discard the
+// debounced session and queue saves before removing the temporary state.
+mock.timers.enable({ apis: ['setTimeout'] });
+
 beforeEach(async () => {
   requestAgent.run = realRequestRun;
   queue.senderBusy = true;
@@ -64,10 +68,10 @@ beforeEach(async () => {
   session.start(ctx());
 });
 
-after(async () => {
+after(() => {
   requestAgent.run = realRequestRun;
   queue.senderBusy = false;
-  await new Promise(resolve => setTimeout(resolve, 1_100));
+  mock.timers.reset();
   rmSync(root, { recursive: true, force: true });
 });
 

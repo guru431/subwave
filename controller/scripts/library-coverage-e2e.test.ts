@@ -39,6 +39,7 @@ const TOTAL_SONGS = ALBUMS * SONGS_PER_ALBUM;
 let calls: Record<string, number> = {};
 let navidromeDown = false;
 let catalogueMode: 'complete' | 'empty' | 'incomplete' = 'complete';
+let albumListHold: Promise<void> | null = null;
 
 function resetCalls() { calls = {}; }
 const callsTotal = () => Object.values(calls).reduce((a, b) => a + b, 0);
@@ -48,12 +49,13 @@ function subsonic(body: Record<string, unknown>) {
 }
 
 const navi = express();
-navi.get('/rest/:endpoint', (req, res) => {
+navi.get('/rest/:endpoint', async (req, res) => {
   const ep = req.params.endpoint;
   calls[ep] = (calls[ep] ?? 0) + 1;
   if (navidromeDown) return res.status(503).send('navidrome is having a lie down');
 
   if (ep === 'getAlbumList2') {
+    if (albumListHold) await albumListHold;
     const offset = Number(req.query.offset ?? 0);
     // One page, then an empty page to end the walk — the real pagination shape.
     const album = offset > 0 || catalogueMode === 'empty' ? [] : Array.from({ length: ALBUMS }, (_, i) => ({
@@ -94,7 +96,12 @@ process.env.NODE_ENV = 'test';
 
 const AUTH = 'Basic ' + Buffer.from('admin:hunter2').toString('base64');
 
+// Exercise the real Navidrome walk without probing an unrelated analyzer.
+const { config } = await import('../src/config.js');
+config.analyzer.urls = [];
+config.analyzer.python = '';
 const { router: libraryRoutes } = await import('../src/routes/library.js');
+const library = await import('../src/music/library.js');
 
 const app = express();
 app.use(express.json());
@@ -126,6 +133,7 @@ async function waitForScan(timeoutMs = 10_000) {
 test.after(() => {
   apiServer.close();
   naviServer.close();
+  library.shutdown();
   rmSync(STATE, { recursive: true, force: true });
 });
 
@@ -185,17 +193,35 @@ test('the GET has no ?refresh=1 back door', async () => {
   assert.equal(body.total, TOTAL_SONGS, 'the read still serves the stored count');
 });
 
+// A seven-album walk can finish before the next HTTP request even arrives.
+// Hold the first page until every request meant to overlap the walk has run.
+async function duringScan(check: () => Promise<void>) {
+  const hold = Promise.withResolvers<void>();
+  albumListHold = hold.promise;
+  try {
+    const first = await req('/library/coverage/refresh', { method: 'POST' });
+    assert.equal(first.status, 200);
+    assert.equal(first.body.coverage.scanning, true);
+    await check();
+  } finally {
+    albumListHold = null;
+    hold.resolve();
+  }
+  return waitForScan();
+}
+
 test('double-pressing Count walks once, not twice', async () => {
   // The button is now operator-driven, so an impatient double-click is the
   // ordinary case rather than a rare one. refresh() is single-flight; without
   // that guard each press would start its own full catalogue walk.
   resetCalls();
-  await Promise.all([
-    req('/library/coverage/refresh', { method: 'POST' }),
-    req('/library/coverage/refresh', { method: 'POST' }),
-    req('/library/coverage/refresh', { method: 'POST' }),
-  ]);
-  const done = await waitForScan();
+  const done = await duringScan(async () => {
+    for (let i = 0; i < 2; i++) {
+      const { status, body } = await req('/library/coverage/refresh', { method: 'POST' });
+      assert.equal(status, 200);
+      assert.equal(body.coverage.scanning, true);
+    }
+  });
   assert.equal(done.total, TOTAL_SONGS);
   assert.equal(
     calls.getAlbum, ALBUMS,
@@ -205,15 +231,12 @@ test('double-pressing Count walks once, not twice', async () => {
 
 test('reads stay free while a count is running, and report it as running', async () => {
   resetCalls();
-  await req('/library/coverage/refresh', { method: 'POST' });
-  // Poll hard during the walk — this is the 3s loop the panel runs.
-  let sawScanning = false;
-  for (let i = 0; i < 5; i++) {
-    const { body } = await req('/library/coverage');
-    if (body.scanning) sawScanning = true;
-  }
-  await waitForScan();
-  assert.ok(sawScanning, 'an in-flight count must be visible to the poll that watches it');
+  await duringScan(async () => {
+    for (let i = 0; i < 5; i++) {
+      const { body } = await req('/library/coverage');
+      assert.equal(body.scanning, true, 'an in-flight count must be visible to every poll');
+    }
+  });
   // Only the walk's own calls — the concurrent reads added nothing.
   assert.equal(calls.getAlbum, ALBUMS, 'reads during a scan added Navidrome requests');
 });

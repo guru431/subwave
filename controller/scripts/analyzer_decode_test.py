@@ -13,7 +13,6 @@ import functools
 import glob
 import http.server
 import os
-import resource
 import subprocess
 import sys
 import tempfile
@@ -942,6 +941,7 @@ def run_multichannel_model_integration():
 
 def run_bounded_model_integration():
     try:
+        import resource
         import numpy as np
         import librosa
         import soundfile as sf

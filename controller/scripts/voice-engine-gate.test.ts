@@ -58,10 +58,8 @@ await settings.update({
 });
 const AT_15 = new Date(2026, 0, 15, 10, 15, 0);
 
-after(async () => {
+after(() => {
   globalThis.fetch = realFetch;
-  // queue.persist() debounces its write; let it land before the dir goes.
-  await new Promise(resolve => setTimeout(resolve, 1_100));
   rmSync(root, { recursive: true, force: true });
 });
 
@@ -96,7 +94,7 @@ test('with the rescue ladder allowed a down engine does not close the gate', asy
   }
 });
 
-test('a line already rendered still airs while the engine is down', async () => {
+test('a line already rendered still airs while the engine is down', async t => {
   healthOk = false;
   await remoteTts.refresh();
   assert.equal(autoVoiceAllowed(), false, 'precondition: the generation gate is closed');
@@ -116,6 +114,8 @@ test('a line already rendered still airs while the engine is down', async () => 
       introScript: 'Here comes a song.',
       introKind: 'link',
     } as any;
+    // Drop the debounced queue save with this test's temporary state.
+    t.mock.timers.enable({ apis: ['setTimeout'] });
     await queue.airIntro(item, null);
     assert.deepEqual(aired, [wav], 'the rendered WAV needs no engine, so the backstop must not drop it');
   } finally {

@@ -51,11 +51,14 @@ test('a restart with nothing saved draws from the persona frequency, not the imp
   assert.ok(old >= 1 && old <= 5, `chatty interval, got ${old}`);
 });
 
-test('the countdown is saved with the queue and survives a restart', async () => {
+test('the countdown is saved with the queue and survives a restart', async t => {
   await setFrequency('moderate');
   queue.tracksUntilLink = 3;
   rmSync(config.queue.file, { force: true });
-  queue.persist();                         // debounced: written ~500 ms later
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  queue.persist();
+  t.mock.timers.tick(500);
+  t.mock.timers.reset();                   // wait only for the real atomic write
   for (let i = 0; i < 100 && !existsSync(config.queue.file); i++) await new Promise(r => setTimeout(r, 20));
   const saved = JSON.parse(readFileSync(config.queue.file, 'utf8'));
   assert.equal(saved.tracksUntilLink, 3);

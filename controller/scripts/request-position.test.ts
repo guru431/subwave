@@ -88,6 +88,7 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
 const express = (await import('express')).default;
 const settings = await import('../src/settings.js');
 const { queue } = await import('../src/broadcast/queue.js');
+const library = await import('../src/music/library.js');
 const { router } = await import('../src/routes/request.js');
 
 (queue as any).persist = () => {};
@@ -117,6 +118,7 @@ const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 after(() => {
   server.close();
   globalThis.fetch = realFetch;
+  library.shutdown();
   rmSync(stateDir, { recursive: true, force: true });
 });
 

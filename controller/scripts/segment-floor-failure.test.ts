@@ -7,8 +7,7 @@
 // model choosing not to speak keeps the director's every-tick re-ask, as
 // upstream designed.
 //
-// The clock is faked (node:test mock timers, Date only) so the floor can be
-// crossed without waiting it out.
+// The fake clock advances the floor and the debounced session save together.
 
 import assert from 'node:assert/strict';
 import { after, mock, test } from 'node:test';
@@ -31,7 +30,7 @@ const { agenticTick, directorAgent } = await import('../src/skills/_agent.js');
 
 // A moderate station: 15 minutes between any two segments.
 const FLOOR_MS = 15 * 60 * 1000;
-mock.timers.enable({ apis: ['Date'], now: new Date(2026, 0, 15, 10, 5, 0).getTime() });
+mock.timers.enable({ apis: ['Date', 'setTimeout'], now: new Date(2026, 0, 15, 10, 5, 0).getTime() });
 
 const template = settings.get().personas[0];
 const HOST = { ...template, id: 'p_floor', name: 'Host', skills: ['floor-skill'], frequency: 'moderate', djMode: false };
@@ -64,13 +63,12 @@ await loadSkills();
 queue.senderBusy = true;
 (queue as any)._airVoice = async () => ({ voiceId: 'unexpected', clipMs: 1_000, aired: Promise.resolve(null) });
 
-after(async () => {
+after(() => {
   directorAgent.run = realRun;
   (queue as any)._speak = realSpeak;
   (queue as any)._airVoice = realAirVoice;
   queue.senderBusy = false;
   mock.timers.reset();
-  await new Promise(resolve => setTimeout(resolve, 1_100));
   rmSync(root, { recursive: true, force: true });
 });
 

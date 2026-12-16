@@ -5,12 +5,12 @@
 // librosa / audio). Three numerical suites use NumPy; when it is unavailable,
 // this shim installs the pinned test-only wheel into a temporary directory, so
 // a clean checkout's `npm test` is reproducible without modifying the user's
-// Python environment. A box without python3 still skips cleanly (exit 0).
+// Python environment. A box without Python still skips cleanly (exit 0).
 
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { delimiter, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const scriptsDir = dirname(fileURLToPath(import.meta.url));
@@ -29,21 +29,22 @@ const SUITES = [
   'analyzer_transition_test.py', // transition publication survives failed write/rename
 ];
 
-const probe = spawnSync('python3', ['--version'], { stdio: 'ignore' });
+const python = process.env.PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
+const probe = spawnSync(python, ['--version'], { stdio: 'ignore' });
 if (probe.error || probe.status !== 0) {
-  console.log('skipped: python3 not on PATH');
+  console.log(`skipped: ${python} not on PATH`);
   process.exit(0);
 }
 
 const NUMPY_VERSION = '2.5.2';
-const pythonEnv = { ...process.env };
+const pythonEnv: NodeJS.ProcessEnv = { ...process.env, PYTHONIOENCODING: 'utf-8' };
 let depsDir: string | null = null;
-const numpyProbe = spawnSync('python3', ['-c', 'import numpy'], { stdio: 'ignore' });
+const numpyProbe = spawnSync(python, ['-c', 'import numpy'], { stdio: 'ignore' });
 if (numpyProbe.status !== 0) {
   depsDir = mkdtempSync(join(tmpdir(), 'subwave-python-test-deps-'));
   console.log(`— installing test dependency numpy==${NUMPY_VERSION}`);
   const install = spawnSync(
-    'python3',
+    python,
     ['-m', 'pip', 'install', '--disable-pip-version-check', '--no-input', '--target', depsDir, `numpy==${NUMPY_VERSION}`],
     { stdio: 'inherit' },
   );
@@ -51,14 +52,14 @@ if (numpyProbe.status !== 0) {
     console.error(`✗ could not install test dependency numpy==${NUMPY_VERSION}`);
     process.exit(1);
   }
-  pythonEnv.PYTHONPATH = pythonEnv.PYTHONPATH ? `${depsDir}:${pythonEnv.PYTHONPATH}` : depsDir;
+  pythonEnv.PYTHONPATH = pythonEnv.PYTHONPATH ? `${depsDir}${delimiter}${pythonEnv.PYTHONPATH}` : depsDir;
 }
 
 const failed: string[] = [];
 try {
   for (const file of SUITES) {
     console.log(`— ${file}`);
-    const { status } = spawnSync('python3', [join(scriptsDir, file)], { stdio: 'inherit', env: pythonEnv });
+    const { status } = spawnSync(python, [join(scriptsDir, file)], { stdio: 'inherit', env: pythonEnv });
     if (status !== 0) failed.push(file);
   }
 } finally {

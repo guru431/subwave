@@ -21,8 +21,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 // Set before importing the module under test: config.ts reads the environment
-// once, at import. A short interval keeps the expiry test a few milliseconds
-// rather than a minute. ANALYZE_PYTHON stays empty so `localConfigured()` is
+// once, at import. ANALYZE_PYTHON stays empty so `localConfigured()` is
 // false and the miss is a real miss.
 process.env.ANALYZE_URL = 'http://127.0.0.1:9';
 process.env.ANALYZE_PYTHON = '';
@@ -40,29 +39,30 @@ globalThis.fetch = (async () => {
   throw new Error('connection refused');
 }) as typeof fetch;
 
-const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
-
-test('a miss is probed once, not once per caller', async () => {
+test.beforeEach(t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 0, 15) });
   analyzer._resetBackendCacheForTests();
   probes = 0;
+});
+
+test('a miss is probed once, not once per caller', async () => {
   assert.equal(await analyzer.resolveBackend(), null);
   assert.equal(await analyzer.resolveBackend(), null);
   assert.equal(await analyzer.isAvailable(), false);
   assert.equal(probes, 1, 'three callers inside the interval share one probe');
 });
 
-test('the miss expires, so a backend that comes up later is found', async () => {
-  analyzer._resetBackendCacheForTests();
-  probes = 0;
+test('the miss expires, so a backend that comes up later is found', async t => {
   await analyzer.resolveBackend();
-  await sleep(60);
+  t.mock.timers.tick(39);
+  await analyzer.resolveBackend();
+  assert.equal(probes, 1, 'a miss is cached through the last millisecond');
+  t.mock.timers.tick(1);
   await analyzer.resolveBackend();
   assert.equal(probes, 2, 'past the interval the resolver asks again');
 });
 
-test('a resolved backend is still remembered for the process lifetime', async () => {
-  analyzer._resetBackendCacheForTests();
-  probes = 0;
+test('a resolved backend is still remembered for the process lifetime', async t => {
   globalThis.fetch = (async () => {
     probes++;
     return new Response(JSON.stringify({ ok: true, engines: ['analyze'] }), {
@@ -70,7 +70,7 @@ test('a resolved backend is still remembered for the process lifetime', async ()
     });
   }) as typeof fetch;
   assert.equal(await analyzer.resolveBackend(), 'sidecar');
-  await sleep(60);
+  t.mock.timers.tick(60);
   assert.equal(await analyzer.resolveBackend(), 'sidecar');
   assert.equal(analyzer.backendLabel(), 'sidecar');
   assert.equal(probes, 1, 'a hit is not re-probed — only the miss is timed');

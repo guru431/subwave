@@ -12,12 +12,12 @@
 // Run: npm test -- queue-settings-cold-load
 
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import net, { type AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import test, { after } from 'node:test';
+import test from 'node:test';
 
 const stateRoot = mkdtempSync(path.join(tmpdir(), 'subwave-queue-cold-load-'));
 process.env.STATE_DIR = stateRoot;
@@ -26,6 +26,11 @@ process.env.ADMIN_PASS = 'test-pass';
 
 const { setCache } = await import('../src/settings/store.js');
 const settings = await import('../src/settings.js');
+const library = await import('../src/music/library.js');
+test.after(() => {
+  library.shutdown();
+  rmSync(stateRoot, { recursive: true, force: true });
+});
 
 const SETTINGS_PATH = path.join(stateRoot, 'settings.json');
 
@@ -57,7 +62,7 @@ test('a stored depth is rounded, and anything out of range or not a number is th
   assert.equal(await coldLoad({}), 1);
 });
 
-test('GET /settings reads the depth back after a restart', async () => {
+test('GET /settings reads the depth back after a restart', async t => {
   const express = (await import('express')).default;
   const { router } = await import('../src/routes/settings/core.js');
   const app = express();
@@ -66,9 +71,12 @@ test('GET /settings reads the depth back after a restart', async () => {
   const server = createServer(app);
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   server.unref();
-  after(() => new Promise<void>(resolve => server.close(() => resolve())));
+  t.after(() => new Promise<void>(resolve => server.close(() => resolve())));
 
   await coldLoad({ queue: { lookahead: 5 } });
+  // The route also asks Liquidsoap for the on-air badge. Keep the real HTTP
+  // round trip independent of a mixer's DNS lookup and telnet timeout.
+  t.mock.method(net, 'createConnection', () => { throw new Error('test mixer offline'); });
   const res = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/settings`, {
     headers: { authorization: `Basic ${Buffer.from('test-admin:test-pass').toString('base64')}` },
   });

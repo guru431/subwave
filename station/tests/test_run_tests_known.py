@@ -114,6 +114,32 @@ def test_every_entry_names_an_existing_test():
             assert name in source.read_text(encoding="utf-8"), entry
 
 
+def test_patch_keeps_fast_contracts_and_full_runs_integration_scenarios():
+    source = SCRIPT.read_text(encoding="utf-8")
+    levels = source[source.index('SKIP_FILES="'):source.index("# Удалённая часть")]
+    select = source[source.index("    skip=$1; shift"):source.index('    [ -n "$files" ]')]
+    # Run the container's actual file selection against controller/scripts.
+    # Both levels see the same candidates so only the level can exclude one.
+    contracts = {"llm-pure.test.ts", "agent-timeout.test.ts", "library-coverage.test.ts",
+                 "analyzer-backend-cache.test.ts"}
+    integration = {"generation-agent.test.ts", "library-coverage-e2e.test.ts", "analyzer-python.test.ts"}
+    code = f'''set -eu
+select_files() {{
+{select}
+  echo "$files"
+}}
+for FAST in 1 0; do
+{levels}
+  select_files "$SKIP_FILES" "$@"
+done
+'''
+    result = subprocess.run([_bash(), "-c", code, "selection", *sorted(contracts | integration)],
+                            cwd=TESTS.parent, capture_output=True, check=True, timeout=5)
+    fast, full = [{Path(f).name for f in line.split()} for line in result.stdout.decode().splitlines()]
+    assert fast == contracts
+    assert full == contracts | integration
+
+
 def _summary(tmp_path, log: str) -> subprocess.CompletedProcess:
     """Разбор итога из самого скрипта — от проверки TESTS_ENV до конца — над
     подставным выводом прогона (SRC=-, ssh не нужен)."""

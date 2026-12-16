@@ -3,7 +3,7 @@
 // marker hook (NOT on_meta, which never sees that source).
 
 import assert from 'node:assert/strict';
-import test, { after } from 'node:test';
+import test, { mock } from 'node:test';
 import {
   existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync,
 } from 'node:fs';
@@ -13,7 +13,6 @@ import { fileURLToPath } from 'node:url';
 
 const STATE = mkdtempSync(join(tmpdir(), 'subwave-jingle-play-'));
 process.env.STATE_DIR = STATE;
-after(() => rmSync(STATE, { recursive: true, force: true }));
 
 const { config } = await import('../src/config.js');
 const { jingleUri } = await import('../src/broadcast/jingles.js');
@@ -21,6 +20,13 @@ const { bedUri } = await import('../src/broadcast/beds.js');
 const { queue } = await import('../src/broadcast/queue.js');
 const library = await import('../src/music/library.js');
 const { setJingleRotateOwner } = await import('../src/broadcast/jingle-rotate.js');
+
+mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 0, 15, 10) });
+test.after(() => {
+  mock.timers.reset();
+  library.shutdown();
+  rmSync(STATE, { recursive: true, force: true });
+});
 
 const here = dirname(fileURLToPath(import.meta.url));
 const RADIO_LIQ = join(here, '..', '..', 'liquidsoap', 'radio.liq');
@@ -58,15 +64,17 @@ function handedJingle(uri: string): string {
 }
 
 // Liquidsoap consumed the handoff, and the clip has aired — which is what
-// retires the pending press so the same jingle can be fired again.
-async function markAired(name: string) {
+// retires the pending press so the same jingle can be fired again. The marker
+// is read synchronously. The next writeHandoff waits for file consumption.
+function markAired(name: string) {
   rmSync(join(STATE, 'jingle-now.txt'), { force: true });
   writeFileSync(join(STATE, 'jingle-playing.json'), JSON.stringify({
     filename: join(jingleDir, name),
     durationSec: 4,
     startedAt: Date.now() / 1000,
   }));
-  await new Promise(resolve => setTimeout(resolve, 150));
+  // A new press must be strictly newer than the previous marker for this clip.
+  mock.timers.tick(4000);
 }
 
 test('jingle handoff fixtures extract the same clip from Windows and Linux paths', () => {
@@ -85,8 +93,7 @@ test('manual jingle uses a priority handoff without touching the FIFO track hand
     readFileSync(join(STATE, 'jingle-now.txt'), 'utf8').replaceAll('\\', '/'),
     `annotate:subwave_kind="jingle":${join(jingleDir, filename).replaceAll('\\', '/')}`,
   );
-  // Also settles the per-file release chain before the next test writes.
-  await markAired(filename);
+  markAired(filename);
   queue.retirePendingJingles();
   assert.equal(queue.jingleDispatchStatus(filename)?.status, 'aired');
   assert.equal(queue.jingleDispatchStatus(filename)?.source, 'operator');
@@ -105,9 +112,9 @@ test('a repeat press of an un-aired jingle is refused, not stacked', async () =>
   assert.ok(!existsSync(join(STATE, 'jingle-now.txt')), 'the repeat wrote no second handoff');
 
   // Once it has been heard, the same jingle can be fired again.
-  await markAired(other);
+  markAired(other);
   assert.deepEqual(await queue.playJingle(other), { ok: true });
-  await markAired(other);
+  markAired(other);
 });
 
 test('manual jingle rejects when its priority handoff cannot be written', async () => {
@@ -120,7 +127,7 @@ test('manual jingle rejects when its priority handoff cannot be written', async 
   }
   // A press that never reached the handoff leaves nothing pending behind it.
   assert.deepEqual(await queue.playJingle(filename), { ok: true });
-  await markAired(filename);
+  markAired(filename);
 });
 
 const liq = readFileSync(RADIO_LIQ, 'utf8');
@@ -308,7 +315,7 @@ test('a drawn rotate hands over through the same single writer, and restarts the
   assert.equal(queue.rotateJingleTracksSince(), 0,
     'the count restarts at the HANDOFF, so "1 every N" stays a count of tracks');
 
-  await markAired(handed);
+  markAired(handed);
 });
 
 // The rule the design argues hardest for, and the one with no other home:
@@ -361,7 +368,7 @@ test('the rotate does not spend the operator press budget', async () => {
     rmSync(join(STATE, 'jingle-now.txt'), { force: true });
   }
 
-  for (const f of [rotated, ...pressable]) await markAired(f);
+  for (const f of [rotated, ...pressable]) markAired(f);
 });
 
 // NB-5. The counter runs on every boundary regardless of owner — onTrackStarted
@@ -395,9 +402,4 @@ test('the count reaches the snapshot, so the next boot can restore it', async ()
     snap = JSON.parse(readFileSync(config.queue.file, 'utf8'));
   }
   assert.equal(snap.tracksSinceJingle, 1, 'the absolute count is written, not only derived');
-});
-
-test.after(() => {
-  library.shutdown();
-  if (existsSync(STATE)) rmSync(STATE, { recursive: true, force: true });
 });

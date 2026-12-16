@@ -21,13 +21,22 @@ const COUNT_FILE = join(STATE, 'library-count.json');
 const SRC = new URL('../src/music/library-coverage.ts', import.meta.url);
 const ROUTES = new URL('../src/routes/library.ts', import.meta.url);
 
+// Coverage reads probe the analyzer on first use. These fixtures have no
+// sidecar or worker, independently of the host's DNS and environment.
+const { config } = await import('../src/config.js');
+config.analyzer.urls = [];
+config.analyzer.python = '';
 const coverage = await import('../src/music/library-coverage.js');
+const library = await import('../src/music/library.js');
 
 // The source files name refresh() in their own comments, so strip comments
 // before asserting on code.
 const codeOnly = (s: string) => s.replace(/^\s*\/\/.*$/gm, '');
 
-test.after(() => rmSync(STATE, { recursive: true, force: true }));
+test.after(() => {
+  library.shutdown();
+  rmSync(STATE, { recursive: true, force: true });
+});
 
 test('get() never starts a scan', async () => {
   // doScan() sets cache.scanning synchronously, before its first await.

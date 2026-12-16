@@ -3,6 +3,7 @@
 // knob, a widened failover gate) fails an assert before it reaches a model.
 
 import assert from 'node:assert/strict';
+import { mock } from 'node:test';
 import { z } from 'zod';
 import { generateText, APICallError } from 'ai';
 import { MockLanguageModelV3 } from 'ai/test';
@@ -56,7 +57,11 @@ async function main() {
     assert.equal(isUnreachable(e), false);
     assert.equal(isTransient(e), false);
     // And the real withDeadline produces exactly that error.
-    const thrown = await withDeadline(20, 'race', () => new Promise<never>(() => {})).catch((x) => x);
+    mock.timers.enable({ apis: ['setTimeout'] });
+    const run = withDeadline(20, 'race', () => new Promise<never>(() => {})).catch((x) => x);
+    mock.timers.tick(20);
+    mock.timers.reset();
+    const thrown = await run;
     assert.equal(thrown.name, 'AgentDeadlineError');
     assert.equal(isUnreachable(thrown), false);
   });
@@ -352,10 +357,13 @@ async function main() {
   });
 
   console.log('withTransientRetry (waits out a short Retry-After; gives up the leg on a long one):');
-  await test('a 429 with Retry-After: 1 waits ~1000ms instead of the default 500ms', async () => {
+  // Fix the jitter at 100ms. Let the first rejection schedule the retry before
+  // advancing the timer, then check both sides of the actual retry boundary.
+  mock.timers.enable({ apis: ['setTimeout'] });
+  const random = mock.method(Math, 'random', () => 0.5);
+  await test('a 429 with Retry-After: 1 waits 1000ms plus jitter', async () => {
     let calls = 0;
-    const started = Date.now();
-    await withTransientRetry('test', async () => {
+    const run = withTransientRetry('test', async () => {
       calls++;
       if (calls === 1) {
         const err: any = new Error('rate limit exceeded, slow down');
@@ -365,42 +373,41 @@ async function main() {
       }
       return 'ok';
     });
-    const elapsed = Date.now() - started;
+    await Promise.resolve();
+    mock.timers.tick(1099);
+    assert.equal(calls, 1);
+    mock.timers.tick(1);
+    assert.equal(await run, 'ok');
     assert.equal(calls, 2);
-    assert.ok(elapsed >= 950, `expected a ~1000ms wait, got ${elapsed}ms`);
   });
   await test('a Retry-After beyond the same-leg budget throws IMMEDIATELY (→ withFailover tries the backup)', async () => {
     let calls = 0;
-    const started = Date.now();
     const err: any = new Error('rate limit exceeded');
     err.statusCode = 429;
     err.responseHeaders = { 'retry-after': '3600' };
     const thrown = await withTransientRetry('test', async () => { calls++; throw err; }).catch((x) => x);
-    const elapsed = Date.now() - started;
     assert.equal(thrown, err);
     assert.equal(calls, 1);                        // no second same-leg attempt
-    assert.ok(elapsed < 500, `expected an immediate throw, got ${elapsed}ms`);
   });
   await test('an aborted signal stops the backoff sleep and further attempts', async () => {
     let calls = 0;
     const controller = new AbortController();
-    const started = Date.now();
     const err: any = new Error('service unavailable');
     err.statusCode = 503;
     const run = withTransientRetry('test', async () => { calls++; throw err; }, controller.signal).catch((x) => x);
-    setTimeout(() => controller.abort(), 50);       // fire mid-backoff (first delay is ~500ms)
+    await Promise.resolve();
+    mock.timers.tick(50);
+    controller.abort();
     const thrown = await run;
-    const elapsed = Date.now() - started;
     assert.equal(thrown.code, 'GENERATION_CANCELLED');
     assert.equal(thrown.cause, controller.signal.reason);
     assert.equal(isTransient(thrown), false);
     assert.equal(isUnreachable(thrown), false);
     assert.equal(calls, 1);
-    assert.ok(elapsed < 400, `expected the abort to cut the ~500ms sleep short, got ${elapsed}ms`);
   });
   await test('no Retry-After header falls back to the default jittered delay', async () => {
     let calls = 0;
-    await withTransientRetry('test', async () => {
+    const run = withTransientRetry('test', async () => {
       calls++;
       if (calls === 1) {
         const err: any = new Error('service unavailable');
@@ -409,8 +416,15 @@ async function main() {
       }
       return 'ok';
     });
+    await Promise.resolve();
+    mock.timers.tick(599);
+    assert.equal(calls, 1);
+    mock.timers.tick(1);
+    assert.equal(await run, 'ok');
     assert.equal(calls, 2);
   });
+  random.mock.restore();
+  mock.timers.reset();
 
   // A real generateText call retries internally and throws AI_RetryError, a
   // wrapper with no status of its own — the classifiers must see through it.
@@ -1684,4 +1698,5 @@ async function main() {
   if (failures > 0) process.exit(1);
 }
 
-main();
+// An unresolved retry under the fake clock must fail this plain-script test.
+await main();
