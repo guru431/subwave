@@ -7,6 +7,7 @@
 //   - folder icons `text-blue-500` -> `text-vermilion`, the colour the State dir
 //     card has always used for directories. Upstream's raw blue is the one thing
 //     here that ignores the theme tokens entirely.
+//   - expose the selected path with `aria-selected` on each tree item.
 
 import {
   Collapsible,
@@ -174,6 +175,7 @@ export const FileTreeFolder = ({
         <div
           className={cn("", className)}
           role="treeitem"
+          aria-selected={isSelected}
           tabIndex={0}
           {...props}
         >
@@ -273,6 +275,7 @@ export const FileTreeFile = ({
         onClick={handleClick}
         onKeyDown={handleKeyDown}
         role="treeitem"
+        aria-selected={isSelected}
         tabIndex={0}
         {...props}
       >

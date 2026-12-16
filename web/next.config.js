@@ -32,6 +32,11 @@ const version = resolveAppVersion();
 const nextConfig = {
   output: 'standalone',
   reactStrictMode: true,
+  // AGENTS.md is a repository symlink. Prevent next dev from editing it.
+  agentRules: false,
+  experimental: {
+    agentUpgrade: false,
+  },
   // The /apps directory renders submitter-supplied icons + screenshots from the
   // community catalog. Those URLs are a trust boundary: an arbitrary host would
   // mean listener browsers fetching from anywhere, and an image that can be

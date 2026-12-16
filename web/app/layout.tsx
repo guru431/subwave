@@ -67,6 +67,8 @@ const sairaStencil = Saira_Stencil({
   subsets: ['latin'],
   weight: '400',
   display: 'swap',
+  // Next has no metrics for this face. The theme stack supplies Space Grotesk.
+  adjustFontFallback: false,
   variable: '--font-saira-stencil-one',
 });
 

@@ -10,7 +10,7 @@ responses and Chromium/WebKit at 320/393 px; covers browser-local bookmarks,
 receipt recovery, stale song IDs and resolve failures. Browser dependencies
 are Playwright; it never writes to the live station.
 
-Next.js 15 App Router + Tailwind. Routes:
+Next.js 16 App Router + Tailwind. Routes:
 
 - `/` — `PlayerApp` or `Landing`, chosen at request time by `SUBWAVE_HOMEPAGE` (`player` default).
 - `/listen` (always player), `/landing` (always broadsheet), `/setup` (docs), `/onboarding` (first-run wizard, the in-browser counterpart to `npm run setup`).

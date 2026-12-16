@@ -1,5 +1,7 @@
 'use client';
 
+import type { DraftTrack } from './types';
+
 // A generation legitimately runs for minutes and Cloudflare cuts proxied responses
 // off at ~100s with an HTML error page, so the panel starts a job
 // (POST /playlists/generate/jobs) and polls it rather than holding one request
@@ -8,7 +10,22 @@
 
 type AdminFetch = (path: string, init?: RequestInit) => Promise<Response>;
 
-async function readJsonSafe(r: Response): Promise<any> {
+interface GenerationResult {
+  tracks?: DraftTrack[];
+  name?: string;
+  description?: string;
+  reasons?: string[];
+  usedFallback?: boolean;
+  poolSize?: number;
+}
+
+interface GenerationPoll {
+  status?: 'running' | 'done' | 'error';
+  error?: string;
+  result?: GenerationResult | null;
+}
+
+async function readJsonSafe<T>(r: Response): Promise<T> {
   const ct = r.headers.get('content-type') || '';
   if (!ct.includes('application/json')) {
     throw new Error(`the curation service returned an unexpected response (HTTP ${r.status}) — is the controller reachable?`);
@@ -27,7 +44,7 @@ const GEN_DEADLINE_MS = 10 * 60_000;
 const GEN_POLL_MISSES = 3; // consecutive transient poll failures tolerated
 
 // Throws with an operator-readable message.
-export async function runGenerationJob(fetcher: AdminFetch, body: unknown): Promise<any> {
+export async function runGenerationJob(fetcher: AdminFetch, body: unknown): Promise<GenerationResult> {
   const init: RequestInit = {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -40,21 +57,21 @@ export async function runGenerationJob(fetcher: AdminFetch, body: unknown): Prom
   if (start.status === 404) {
     // admin-query-imperative: generation-sync-fallback
     const r = await fetcher('/playlists/generate', init);
-    const j = await readJsonSafe(r);
+    const j = await readJsonSafe<GenerationResult & { error?: string }>(r);
     if (!r.ok) throw new Error(j.error || 'generation failed');
     return j;
   }
-  const started = await readJsonSafe(start);
+  const started = await readJsonSafe<{ jobId?: string; error?: string }>(start);
   if (!start.ok || !started.jobId) throw new Error(started.error || 'generation failed to start');
   const deadline = Date.now() + GEN_DEADLINE_MS;
   let misses = 0;
   while (Date.now() < deadline) {
     await sleep(GEN_POLL_MS);
-    let poll: any;
+    let poll: GenerationPoll;
     try {
       // admin-query-imperative: generation-job-poll
       const r = await fetcher(`/playlists/generate/jobs/${started.jobId}`);
-      poll = await readJsonSafe(r);
+      poll = await readJsonSafe<GenerationPoll>(r);
       if (!r.ok) throw new Error(poll.error || `poll failed (HTTP ${r.status})`);
     } catch (err) {
       if (++misses >= GEN_POLL_MISSES) throw err instanceof Error ? err : new Error('lost contact with the curation service');
