@@ -1326,6 +1326,11 @@ cd <stack-dir> && sudo docker compose up -d web
 
 ## Линтер, typecheck и тесты
 
+Для устранения уязвимости в `semver` в `web/package-lock.json` обновлены две
+транзитивные dev-зависимости до `6.3.2` и `7.8.6`. Проверка охватывает всё дерево
+веб-зависимостей через `npm --prefix web audit --include=dev`.
+[GHSA-rfgr-cjwv-66j6](https://github.com/advisories/GHSA-rfgr-cjwv-66j6)
+
 Только на машине разработчика: на хосте станции `npm ci` и `tsc` уводят его в
 глобальный OOM. Проверяется ровно закоммиченная ревизия, вне рабочего дерева
 репозитория — `node_modules` в него не ложится:
