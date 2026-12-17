@@ -1439,6 +1439,10 @@ fast в бюджете 60 секунд без изменения последо�
 остаётся допустимым. Jamendo проверяет аргументы и ID3 до публикации MP3, атомарно
 пишет манифест/credits и не повторяет постоянные HTTP-ошибки.
 
+В обоих вариантах установки через `subwave init` Compose передаёт
+`ANALYZE_REQUEST_TIMEOUT_MS` из `.env` сервису `analyzer`. В существующей
+установке `subwave sync` обновляет Compose-файлы.
+
 Регрессии: `review-input-regressions`, `weather-cache`, `jamendo-pull` через
 `station/run-tests.sh --src`; Python-проверка перехода включена в
 `analyzer-python.test.ts`. `station/tests/test_liquidsoap_runtime.py` выполняет
