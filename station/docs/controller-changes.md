@@ -282,8 +282,7 @@ GREEN: сдвинутый пик оставался в очереди, штам�
 **Передачу микрофона добор выпускает, только если в очереди одни авто-пики.**
 Ждущую передачу (`session.pendingHandoff()` после смены сессии) выпускает цикл пика.
 Апстрим зовёт его на **пустой** очереди, поэтому заказ или блок студии в очереди
-передачу придерживают — mic-pass между треками одной записи хуже всего (правило
-корневого `CLAUDE.md`). Добор зовёт тот же цикл на непустой очереди: блок пересёк
+передачу придерживают — mic-pass между треками одной записи хуже всего ([правило блока](../../docs/internals/broadcast.md#queue-and-blocks)). Добор зовёт тот же цикл на непустой очереди: блок пересёк
 границу, сессия сменилась, в новом шоу `topUpWanted()` видит `sameShow`, и как только
 в очереди меньше `lookahead`, добор выпускал прощание и приветствие, хотя впереди
 ещё треки блока. Теперь цикл с `topUp` выпускает передачу, только когда каждый
@@ -357,7 +356,7 @@ v1.8 проверено на живой станции: `sent: true` ровно 
 **Проверено.** `scripts/queue-lookahead.test.ts` (`topUpDepth`; `pickAnchorFrame` —
 хвост считает всю очередь и следует за предыдущим элементом, голова — прежний
 ответ, RED → GREEN), `scripts/queue-settings-cold-load.test.ts` — холодная загрузка
-(`setCache(null)` + `load()`, как требует `controller/CLAUDE.md`): сохранённая
+(`setCache(null)` + `load()`, см. [сохранение настроек](../../docs/internals/controller.md#settings)): сохранённая
 глубина 5 переживает рестарт, хранимые 2.7 / 0 / 11 / `'5'` / отсутствие дают
 3 / 1 / 1 / 1 / 1, `GET /settings` отдаёт `values.queue.lookahead`; без блока
 `queue` в `load()` падают все три теста,
@@ -911,7 +910,7 @@ the crates matched that», «Easy there — try again in 12s» и ещё пол�
 | [routes/library.ts](../../controller/src/routes/library.ts) | `GET /library/folders`, `GET`/`PUT /library/folder-genres`; `PUT` сразу вычищает из очереди попавшее под правила и пересобирает авто-плейлист |
 | [server.ts](../../controller/src/server.ts) | `folderGenres.load()` после `blocklist.load()` и восстановления ротации id |
 | [music/folder-genre-show.ts](../../controller/src/music/folder-genre-show.ts) (новый) | жанр передачи и жанры папок (ниже): `resolveShowGenreName`, `folderGenreTracks` |
-| `music/picker.ts`, `broadcast/scheduler.ts`, `broadcast/dj-agent.ts`, `music/show-candidates.ts` | жанр передачи разрешается через `resolveShowGenreName`; источник `show-genre` пула (§1e) и авто-плейлиста (§0) добавляет `folderGenreTracks` |
+| `music/picker.ts`, `broadcast/scheduler.ts`, `broadcast/dj-agent.ts`, `music/show-candidates.ts` | жанр передачи разрешается через `resolveShowGenreName`; источник `show-genre` пула (`1e) и авто-плейлиста (`0) добавляет `folderGenreTracks` |
 | `music/library.ts`, `music/library-db/queries.ts` | `untaggedPathTracks` / `untaggedPathRows` — строки без тега жанра с настоящим путём, без заблокированных; `library.changeToken()` — обёртка над `changeToken` базы |
 | [music/blocklist.ts](../../controller/src/music/blocklist.ts) | `revisionToken()` — счётчик правок (`rebuildIndex`, смена состава плейлистов в правилах) плюс id активных правил: меняется, когда `isBlocked()` может ответить иначе |
 
@@ -1001,7 +1000,7 @@ Blocked появится «N tracks have no real path». Сохранённые 
 
 Заказы слушателей, инструмент агента `songsByGenre` и генератор плейлистов остаются на
 `resolveGenreName`: они берут треки у Navidrome, и имя жанра папки дало бы им пустой
-ответ (спека, §3.3). Что меняется на станции: передачи «Поп»/«Рок» (это и теги, и жанры
+ответ (спека, `3.3). Что меняется на станции: передачи «Поп»/«Рок» (это и теги, и жанры
 папок) теперь получают треки папок и из своего источника, а не только случайно через
 другие. И если жанр папки совпадает с жанром передачи точно, а тег — лишь подстрокой
 (папка «Шансон», тег «Русский шансон»), замок встаёт на «Шансон»: он пускает и треки
@@ -1263,9 +1262,10 @@ ASCII-ограничение `LIKE` больше ни на что не влия�
 подтвердились по коду, недостижимы на станции (`app/`, `cli/`, AIO, `install.sh`, CI апстрима,
 локальные воркеры TTS и анализатора, Gemini, ElevenLabs, подложки, архив эфира) или не дают
 наблюдаемого эффекта. Строка про «Доктора» — дефект, которого в записях не было: он всплыл
-при разборе находки про его же сообщение о Piper. Запись сверки — ложная: корневой
-`AGENTS.md` апстрима — git-симлинк на `CLAUDE.md`, при `core.symlinks=false` выписанный файлом
-из одной строки; сверка в `_boss` теперь такую пару пропускает.
+при разборе находки про его же сообщение о Piper. Запись сверки — ложная: на той ревизии
+корневой `AGENTS.md` был git-симлинком на `CLAUDE.md`. При `core.symlinks=false`
+Git выписывал имя цели одной строкой. Для таких пар в `_boss` добавили пропуск.
+Сейчас [инструкции форка](../../AGENTS.md) хранятся обычными файлами.
 
 | Где | Что было | Что стало |
 |---|---|---|
@@ -1596,7 +1596,7 @@ cgroup контейнера: `tsc` однажды пять раз подряд �
 забрал с собой соседние службы. Сборка образа идёт с `npm ci --omit=dev` внутри,
 поэтому её тоже ведёт сторож. На хосте станции не запускать `tsc` и `npm ci` вне
 образа вовсе (см. [station-pitfalls.md](station-pitfalls.md), «Сборка и образы», и
-[правила форка](../../.claude/rules/radio.md)): тесты — в образе, линтер — на рабочей
+[правила форка](../../AGENTS.md#границы-работы)): тесты — в образе, линтер — на рабочей
 машине.
 
 [guarded.sh](../tools/guarded.sh) запускает команду и каждые полсекунды читает
@@ -1924,7 +1924,7 @@ git merge vX.Y.Z
      | grep -E "^[-+].*\.(get|post|put|patch|delete|use)\(\s*'/"
    ```
    Строка без `requireAdmin` — кандидат в публичные. Список и регистр (`(?i)`) сверяет `station/tests/test_apache_rule.py`; изменённый
-   конфиг на хосте — по правилам из [.claude/rules/radio.md](../../.claude/rules/radio.md)
+   конфиг на хосте — по [правилам сети](station-pitfalls.md#сеть-и-внешние-службы)
    (бэкап, `apache2ctl configtest`, `graceful`).
 8. **Образы и выкатка.** Собрать `subwave-controller:X.Y.Z-ru` и
    `subwave-web:X.Y.Z-ru` ([web-changes.md](web-changes.md)), сменить теги в

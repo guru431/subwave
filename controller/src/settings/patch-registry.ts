@@ -1,6 +1,6 @@
 // The `POST /settings` patch registry (#1348).
 //
-// `settings.update()` takes a PARTIAL patch over 49 top-level keys and validates
+// `settings.update()` takes a PARTIAL patch over the registered keys and validates
 // it in a long chain of `if ('<key>' in patch)` branches — a route that owns
 // forty-nine shapes doesn't fit #1337's one-schema-per-form recipe.
 //
@@ -104,7 +104,7 @@ import { firstMessage, flattenIssues } from '../util/zod-error.js';
  * `stationDescription` is its own branch rather than part of `station` — both
  * are postable today and both were missing from the issue's inventory. A key
  * absent from this list is rejected at the route, so adding a settings key
- * means adding it here as well as the three edits in controller/CLAUDE.md.
+ * means adding it here as well as the persistence steps in docs/internals/controller.md#settings.
  */
 export const SETTINGS_PATCH_KEYS = [
   'jingleRatio',
@@ -387,7 +387,7 @@ function flattenFor(key: SettingsPatchKey, err: ZodError): string {
  *
  * Used inside update(), which answers `{ error: err.message }`. A raw ZodError
  * must never reach that: its `.message` is a pretty-printed JSON array, ~15
- * lines of it, and update() is reached by backup restore and PUT /settings
+ * lines of it, and update() is reached by backup restore and POST /settings
  * alike.
  *
  * A key with no schema yet is returned untouched, so a caller can route every

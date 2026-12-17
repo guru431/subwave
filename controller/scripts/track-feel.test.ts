@@ -55,7 +55,7 @@ await test('an even split is not a feel', () => {
 
 await test('un-analysed and malformed tracks are a no-op', () => {
   // Every one of these must produce '' — the prompt is then byte-identical to
-  // the pre-change one, which is the upgrade contract in CLAUDE.md.
+  // the pre-change one, which is the upgrade contract in docs/internals/architecture.md.
   for (const track of [
     {}, null, undefined,
     { audioMoods: [] },

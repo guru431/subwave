@@ -53,8 +53,8 @@
 //     INVOLUNTARY and lands on an upgrade, not that it is exactly double.
 //   - Pinning it in `radio.liq` instead (ignore the file, never build the
 //     rotate) loses every jingle on a station whose CONTROLLER is still the old
-//     image — the other skew direction, and the one the root CLAUDE.md's
-//     "degrading must be silent" rule is written about.
+//     image. See the fallback rules for mismatched image versions in
+//     docs/internals/architecture.md#continuity-and-operator-actions.
 //
 // Opt-in has neither moment. Absent the key nothing is written differently and
 // nothing new fires, which is the station's own rule (absent or malformed

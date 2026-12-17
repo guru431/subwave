@@ -228,8 +228,8 @@ landed", not as a failure to retry. Two *different* announcements queue normally
 
 ## Authentication
 
-The controller splits its surface in two (see
-[`CLAUDE.md`](../CLAUDE.md) → middleware):
+The [controller middleware](internals/controller.md#routes-and-middleware) handles three levels of access.
+The [fork’s edge rules](../station/deploy/apache-fm.conf.example) also limit `/api/mcp` to private networks.
 
 - **Public** — `/health`, `/now-playing`, `/state`, `/schedule`, `/session`,
   `/request` (rate-limited), `/request/:id`. No auth.
@@ -304,10 +304,11 @@ cd mcp-subwave && npm run inspect                    # MCP Inspector for manual 
 Wire it into a client with `npx tsx /absolute/path/to/subwave/mcp-subwave/src/index.ts`
 plus the `SUBWAVE_API_URL` / `SUBWAVE_ADMIN_USER` / `SUBWAVE_ADMIN_PASS` env
 vars. Inside this repo, the root [`.mcp.json`](../.mcp.json) already wires it up
-for Claude Code — the tools are available in any session opened here.
+for Claude Code. Check that the selected client actually enables it and that its endpoint is the intended installation.
 
-Either way the controller must be running first — start the stack with the
-`subwave-control` skill or `docker compose up -d` (see [`CLAUDE.md`](../CLAUDE.md)).
+The controller must be running first. For local work see [development](deployment.md#development).
+The dev controller listens on port 7701. The default production compose file exposes
+only Caddy, with the controller behind `/api`.
 
 ---
 

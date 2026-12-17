@@ -188,7 +188,7 @@ docker compose up -d --force-recreate controller`}</CodeBlock>
             <a href="https://github.com/perminder-klair/subwave" target="_blank" rel="noreferrer" className="bs-link">
               github.com/perminder-klair/subwave ↗
             </a>
-            . File an issue, or read the CLAUDE.md for architecture notes.
+            . File an issue, or read docs/internals/architecture.md for architecture notes.
           </li>
         </ul>
       </section>

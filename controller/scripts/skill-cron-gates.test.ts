@@ -2,9 +2,9 @@
 // timer checks before calling runCapability() directly.
 //
 // The bug: a cron-registered skill bypassed every station-wide autonomous-talk
-// gate skillsTick applies (voice off, mid-programme, no listeners, over the
-// daily token budget) — CLAUDE.md's carve-out for "manual /dj/segment command
-// routes" is explicitly for an EXPLICIT OPERATOR ACTION, and a scheduled timer
+// gate runSegmentTick applies (voice off, mid-programme, no listeners, over the
+// daily token budget). The exemption in docs/internals/architecture.md covers
+// explicit operator actions such as manual /dj/segment, and a scheduled timer
 // firing on its own is not one. Left ungated, a cron skill would still speak
 // and spend tokens with `tts.enabled: false` set, past the daily LLM hard cap,
 // with zero listeners, and mid-episode.

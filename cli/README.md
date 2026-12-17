@@ -137,12 +137,12 @@ for nothing. Keep it that way.
 
 ### Restart policy
 
-`restart` encodes the rebuild-vs-restart split from the root
-[`CLAUDE.md`](../CLAUDE.md): the controller COPYs its source at build time, so a
-plain restart reruns the same code and it always needs a rebuild; broadcast
-bind-mounts `radio.liq` in dev but bakes it in prod. On a standalone install
-there is nothing to build from, so a wanted rebuild degrades to
-`up -d --force-recreate` — which bounces the container and re-reads `.env`.
+See [rebuilds](../docs/deployment.md#rebuilds) for when to rebuild a service.
+In clone mode the CLI requests a rebuild of `controller` even though dev also
+watches bind-mounted sources. `restart broadcast` performs a restart by
+default. That picks up a bind-mounted `radio.liq` in dev. Production needs a
+new image after mixer edits. On a standalone install a requested rebuild
+becomes `up -d --force-recreate`, which re-reads `.env`.
 
 ### Building binaries
 

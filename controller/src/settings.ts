@@ -469,8 +469,8 @@ export async function load() {
     // Scheduled backups (#1570). An absent block reads as `{ cadence: 'off' }`,
     // which is the pre-existing station exactly. This block does NOT spread
     // DEFAULTS — a field missing from here saves, works for the rest of the
-    // process and then vanishes on the next cold load (controller/CLAUDE.md's
-    // THREE edits), which for a cadence means backups silently stopping.
+    // process and then vanishes on the next cold load. A lost cadence silently
+    // stops backups. See docs/internals/controller.md#settings.
     // Pinned by a cold-load round trip in scripts/backup-schedule.test.ts.
     backups: normalizeBackups(stored.backups),
     stream: {
@@ -1258,8 +1258,8 @@ export async function load() {
     // Album cooldown (#1485 FR 3). Bounds-clamped rather than validated: load()
     // is lenient by contract, and this block does NOT spread DEFAULTS — a field
     // missing here saves, works for the process, then vanishes on the next cold
-    // load (see controller/CLAUDE.md's THREE edits). Pinned by a cold-load round
-    // trip in scripts/picker-album-hours.test.ts.
+    // load. See docs/internals/controller.md#settings and the cold-load
+    // round trip in scripts/picker-album-hours.test.ts.
     picker: {
       albumHours: Number.isFinite(Number(stored.picker?.albumHours))
         ? Math.min(

@@ -14,21 +14,72 @@ your station to the map, open the matching no-fork issue form there. See
 [`docs/community.md`](docs/community.md) for the artifact schemas and the install
 flow.
 
-The rest of this guide is for contributing **code** to this (the main) repo.
+The rest of this guide describes developing SUB/WAVE and proposing code to
+[upstream](https://github.com/perminder-klair/subwave). For the radio fork,
+follow the [branch and publication rules](AGENTS.md) and [station checks](station/README.md#как-тестировать).
 
 ## Getting set up
 
-See [`README.md`](README.md) for the architecture and [`DEPLOY.md`](DEPLOY.md)
-for deployment. For local development:
+Read the [architecture](docs/internals/architecture.md) and [dev setup](docs/deployment.md#development).
+Run the following from the repository root on a development machine. Use Node 22 as in CI
+and install each package’s dependencies with `npm ci` in that package. On Windows
+use Git Bash for shell tests. Match the Node version used to install native modules
+such as `better-sqlite3`. The MCP launcher
+also needs the controller dependencies because it imports `controller/src/mcp/`.
 
 ```bash
-cd docker && docker compose up -d        # Icecast + Liquidsoap + Controller
-cd controller && npm install && npm run dev
-cd web && npm install && npm run dev     # web UI on :7700
+docker compose -f docker-compose.dev.yml up -d
+npm --prefix web run dev
 ```
 
-There is no test runner, linter, or formatter configured. Match the style of
-the surrounding code.
+### Checks
+
+[Lint CI](.github/workflows/lint.yml) checks PRs and pushes to `main` and
+`develop`. Controller and web run ESLint and `tsc --noEmit`. MCP runs the type checker.
+Match the surrounding code and the [Prettier configuration](.prettierrc.json).
+
+```bash
+npm --prefix controller run lint
+npm --prefix web run lint
+npm --prefix mcp-subwave run lint
+npm --prefix web run build
+npm --prefix cli run typecheck
+```
+
+Run tests separately. Lint CI does not run them.
+
+- Before pushing controller changes run `npm --prefix controller test` on a development
+  machine. Filter by filename with `npm --prefix controller test -- picker`.
+  [The runner](controller/scripts/run-tests.ts) discovers `controller/scripts/*.test.ts`
+  and runs each in a separate process with `--test-concurrency=1`. Plain scripts still
+  work, but prefer `node:test` for per-assertion reports. For `SQLITE_IOERR_WRITE` in
+  `observatory-scale.test.ts` use a disk-backed `TMPDIR`. Its 200k-track database
+  can exhaust a tmpfs (observed on Arch with a 12 GB `/tmp`).
+- Use [station checks](station/README.md#как-тестировать) for the fork and
+  [web checks](web/AGENTS.md#проверки) for the listener library and admin UI.
+  Web has no `npm test` script. For native changes use the [app checks](app/AGENTS.md).
+- For CLI assets and releases see [building binaries](cli/README.md#building-binaries).
+  For MCP, `npm --prefix mcp-subwave run lint` is the package check. There is no MCP
+  test script in that package. The [server guide](docs/mcp-server.md) covers manual checks.
+
+### Generated files
+
+Edit the sources, run the matching command from the root and review the generated diff.
+After staging the intended changes, regenerate and run `git diff --exit-code -- PATH`
+for each output. This checks for unstaged drift against the index.
+
+| Source | Command | Tracked output |
+| --- | --- | --- |
+| [Browser-safe schemas](controller/src/schemas/) excluding `*-server.ts`, [generator](controller/scripts/gen-schemas.ts) | `npm --prefix controller run gen:schemas` | [web/lib/schemas.generated.ts](web/lib/schemas.generated.ts) |
+| [Theme registry](controller/src/theme-tokens.ts), [generator](controller/scripts/gen-theme-tokens.ts) | `npm --prefix controller run gen:themes` | [web/lib/theme-tokens.generated.ts](web/lib/theme-tokens.generated.ts) |
+| [CLI asset list](cli/scripts/embed-assets.ts) with all five root compose files, `.env.example` and [CLI version](cli/package.json) | `npm --prefix cli run embed-assets` | [cli/src/assets.generated.ts](cli/src/assets.generated.ts) |
+
+[Lint CI](.github/workflows/lint.yml) compares both web mirrors and requires
+the same nonempty `dependencies.zod` range in controller and web.
+[CLI verification](.github/workflows/verify-cli-assets.yml) also regenerates and
+diffs its output. Its path filter omits the two GPU overlays and the CLI package
+manifest, so run the check locally on those changes too. For a merge conflict,
+regenerate from the merged sources. Never hand-edit the outputs.
 
 ## Reporting bugs
 
@@ -40,11 +91,15 @@ Open an issue with:
 
 ## Pull requests
 
-- Branch off `develop` (the integration branch) and target it in your PR — keep PRs focused on one change.
+- For an upstream change branch off `develop` and use `gh pr create --base develop`.
+  Ignore a local session hint suggesting `main`. [The workflow](.github/workflows/enforce-main-source.yml)
+  accepts PRs into `main` only from `develop` or `release-please--*`. Follow the
+  [release procedure](.claude/skills/subwave-release-pr/SKILL.md) for the
+  `develop` → `main` merge commit. Keep other PRs focused on one change.
 - Explain the *why*, not just the *what*, in the description.
 - If you touch the queue/playback path, `radio.liq`, the crossfade, ducking, or
-  the LLM layer, read the relevant note in `CLAUDE.md` first — those areas have
-  non-obvious constraints that are easy to regress.
+  the LLM layer, read the matching [broadcast](docs/internals/broadcast.md),
+  [mixer](docs/internals/liquidsoap.md) or [model](docs/internals/controller.md#language-models-and-prompts) notes first.
 - Don't commit secrets. `.env` files are gitignored; update the `.env.example`
   files instead when you add config.
 

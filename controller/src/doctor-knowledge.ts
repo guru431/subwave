@@ -1,7 +1,7 @@
 // DJ Doc's knowledge base — the "memory file" the station doctor consults when
 // reviewing a health report. Distilled by hand from the operator manual
 // (/manual, esp. the FAQ + getting-started + voices + llm pages) and the setup
-// pages (/setup, /onboarding), plus the architecture in CLAUDE.md. Kept as a
+// pages (/setup, /onboarding), plus the architecture in docs/internals/architecture.md. Kept as a
 // plain string so it drops straight into the review prompt.
 //
 // Editing this file improves DJ Doc's advice without touching the assessment

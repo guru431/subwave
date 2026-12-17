@@ -1332,12 +1332,14 @@ cd <stack-dir> && sudo docker compose up -d web
 
 ```bash
 L=<lint-dir>; rm -rf "$L/web"; mkdir -p "$L"
-git archive --format=tar HEAD web | tar -x -C "$L" --exclude=web/AGENTS.md
+git archive --format=tar HEAD web | tar -x -C "$L"
 (cd "$L/web" && npm ci --ignore-scripts && npm run lint)
 ```
 
-`web/AGENTS.md` в дереве апстрима — симлинк на `CLAUDE.md`; на сетевом диске симлинк
-не создаётся, и распаковка на нём спотыкается, а линтеру он не нужен. `npm run lint` —
+В форке `AGENTS.md` — обычные файлы. Только при распаковке старых ревизий
+с симлинками на сетевой диск, не поддерживающий ссылки, у `tar` нужны
+`--exclude=web/AGENTS.md` и, для контроллера, `--exclude=controller/AGENTS.md`.
+`npm run lint` —
 это `eslint . && tsc --noEmit`. **Ожидание — 0 ошибок** (предупреждения — апстрима). На
 v1.8 цепочка не доходила до `tsc`: eslint останавливался на трёх старых ошибках патча
 (инлайн-стиль ползунка и неиспользуемые `fill`/`opaque` знака), а у `tsc` была своя — в
@@ -1347,18 +1349,19 @@ v1.8 цепочка не доходила до `tsc`: eslint останавли�
 веба, `npx` подтянет его сам. Прогоняет их встроенный раннер Node через `tsx --test`:
 
 ```bash
-cd "$L" && npx tsx --test web/lib/*.test.ts
+cd "$L" && npx tsx --tsconfig web/tsconfig.json --test web/lib/*.test.ts
 ```
 
-Каждый скрипт печатает ✓/✗ по случаям и выходит с ненулевым кодом при падении; раннер
+`--tsconfig web/tsconfig.json` нужен для псевдонима `@/*` в `stationClient.ts`,
+который загружает `listenerLibrary.test.ts`. Раннер
 запускает каждый файл отдельным подтестом, доводит до конца все и сам выходит с
 ненулевым кодом, если упал хоть один. Прежний цикл `for … npx tsx …$t.test.ts || break`
 этого не давал: `break` обрывал остальные файлы, а цикл завершался с кодом 0 — падение
-выглядело успехом (проверено заведомо падающим скриптом, 2026-10-09). Модули чистые,
-поэтому скрипты идут и без `npm ci`, и из рабочего дерева. Шаблон захватывает все
-тринадцать наших (`ru`, `requestPick`, `listener`, `roomRules`, `roomNotify`, `roomPush`,
-`serviceWorker`, `roomDislikes`, `folderTree`, `dislikeSuggestions`, `poll`, `volume`,
-`mediaMetadata`) и апстримный `audienceStats.test.ts`.
+выглядело успехом (проверено заведомо падающим скриптом, 2026-10-09). Для `listenerLibrary.test.ts`
+нужны зависимости веба, включая React. Шаблон запускает все файлы
+`web/lib/*.test.ts`, включая `audienceStats.test.ts`, `listenerLibrary.test.ts` и
+`sessionFeed.test.ts`. Проверки за пределами `lib/`, включая [аудит админки](../../web/AGENTS.md#проверки),
+запускаются отдельно.
 
 ## Обновление апстрима
 
@@ -1413,7 +1416,7 @@ web/components/player web/components/ThemeSwitcher.tsx web/components/ui/sheet.t
 ```bash
 # из корня репозитория, после закоммиченного слияния: git archive берёт HEAD
 L=<lint-dir>; rm -rf "$L"; mkdir -p "$L"
-git archive --format=tar HEAD controller web | tar -x -C "$L" --exclude=controller/AGENTS.md --exclude=web/AGENTS.md
+git archive --format=tar HEAD controller web | tar -x -C "$L"
 (cd "$L/controller" && npm ci --ignore-scripts && npm run gen:schemas)
 diff -q "$L/web/lib/schemas.generated.ts" web/lib/schemas.generated.ts && echo SCHEMAS-SAME
 ```

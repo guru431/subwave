@@ -598,7 +598,7 @@ test('update() still tolerates a key it has never heard of', async () => {
 });
 
 test('the converted keys are exactly the ones with schemas', () => {
-  // The remaining keys and why each resists a stateless schema are in CLAUDE.md.
+  // See docs/internals/schemas.md#patch-registry for the six exceptions.
   assert.deepEqual(Object.keys(SETTINGS_PATCH_SCHEMAS).sort(), [
     'activeDjPromptId', 'archive', 'audio', 'backups', 'beds', 'crossfadeDuration',
     'djBehaviour', 'djHouseRules', 'djPrompt', 'djPrompts', 'djSpeakClock',
@@ -614,7 +614,7 @@ test('the converted keys are exactly the ones with schemas', () => {
   ]);
 });
 
-test('the SIX unconverted keys are the ones CLAUDE.md documents as resistant', () => {
+test('the six keys without schemas match the documented patch registry exceptions', () => {
   // Each resists because the rule is a function of state the patch does not carry
   // (a clamp against the stored value, a post-merge cross-field rule, a
   // write-through, an open map), plus two deliberately left alone.

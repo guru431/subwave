@@ -339,8 +339,8 @@ test('a rotate that cannot draw a clip SPENDS the offer rather than banking it',
 });
 
 // NB-4. The operator's button must never be wedged shut by bookkeeping the
-// operator did not cause — controller/CLAUDE.md states that about a mixer
-// restart, and a shared budget reintroduces it from the other side.
+// operator did not cause. Sharing the budget would recreate the mixer
+// restart problem described in docs/internals/controller.md#scheduler-and-jingles.
 test('the rotate does not spend the operator press budget', async () => {
   recoverWith({ tracksSinceJingle: 30, lastRotateJingle: null });
   rmSync(join(STATE, 'jingle-now.txt'), { force: true });

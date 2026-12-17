@@ -34,8 +34,8 @@ const {
   await import('../src/broadcast/talk-air.js');
 // COLD load, not load(): load() returns the in-process cache untouched, so a
 // field missing from its composition passes an in-process assertion and only
-// vanishes on the next container start — the failure mode controller/CLAUDE.md
-// documents twice (#1317, #918).
+// vanishes on the next container start. See the examples in
+// docs/internals/controller.md#settings (#1317, #918).
 const { setCache } = await import('../src/settings/store.js');
 
 test('the switch is off by default and flips both ways', async () => {

@@ -1,9 +1,9 @@
 // Vocal-aware runway — the one answer to "how long may the DJ talk over the
 // START of this track, on the timeline it will actually be PLAYED on?", plus
 // the one rule that reads it for a boundary-deferred spoken segment (#1622
-// FR 5a). Policy module in the sense the root CLAUDE.md means it: the queue
-// asks a question, this answers it, and scripts/vocal-runway.test.ts pins the
-// answers.
+// FR 5a). The queue delegates this decision to one policy module
+// (docs/internals/architecture.md#decisions-shared-by-several-callers).
+// scripts/vocal-runway.test.ts pins the answers.
 //
 // Two things are composed here, and neither may be done at a call site again:
 //

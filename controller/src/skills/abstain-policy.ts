@@ -24,9 +24,8 @@
 //   requiresGrounding(cap)   — may this skill's forced run stand down at all?
 //   unusableDataReason(data) — is what the tool returned fit to write from?
 //
-// Deliberately NOT a gate in the CLAUDE.md sense ("manual operator triggers are
-// exempt from every automatic gate"): nothing here decides whether the operator
-// is ALLOWED a segment. It decides whether there are facts to write one from,
+// Manual operator actions bypass automatic gates (docs/internals/architecture.md).
+// This policy decides whether there are facts to write a segment from,
 // and the operator hears about it — POST /dj/skill answers `aired: false` with
 // the reason rather than a fabricated line.
 

@@ -13,7 +13,7 @@
 //      and dev operators are the ones who would never notice in review.
 //   2. The default is `:-1`, not `:-0` and not a bare `${ANALYZER_REPLICAS}`.
 //      This is the "absent or malformed settings must coerce to the
-//      pre-existing behaviour" rule in CLAUDE.md: unset and empty both have to
+//      pre-existing behaviour" rule in docs/internals/architecture.md: unset and empty both have to
 //      render 1, so an upgrade is byte-identical for every existing install.
 //      `:-` (not `-`) is what makes EMPTY behave like unset, which is what a
 //      bare `ANALYZER_REPLICAS=` line in a .env produces.

@@ -1,9 +1,9 @@
 # station — что добавляет этот форк SUB/WAVE
 
 Форк [perminder-klair/subwave](https://github.com/perminder-klair/subwave) для
-домашней станции «AI радио». Дерево апстрима правится только коммитами фич
-(`feat|fix(controller|web): …` поверх тега апстрима); всё, чего у апстрима нет
-вовсе, лежит здесь, в `station/`.
+домашней станции «AI радио». Изменения фич контроллера и веба идут отдельными коммитами
+`feat|fix(controller|web): …` поверх тега апстрима. Службы станции собраны
+в `station/`. Перед правкой сверь [границы форка](../AGENTS.md).
 
 ## Что добавлено
 
@@ -26,9 +26,9 @@
 - **Настройка воспроизводимо** ([`onboard/`](onboard/onboard.py)): мастер и точечные
   патчи настроек со сверкой чтением обратно.
 
-Что изменено в контроллере и вебе и почему — `docs/controller-changes.md`,
-`docs/web-changes.md`; вердикты переноса на новую версию апстрима —
-`docs/port-*.md`.
+Для изменений функций читай [контроллер](docs/controller-changes.md) или
+[веб](docs/web-changes.md). При обновлении апстрима сверяй вердикты в
+`docs/port-*.md`, например [перенос на 1.17](docs/port-1.17.md).
 
 ## Раскладка
 
@@ -54,13 +54,30 @@
 
 ## Как тестировать
 
+Запускай из корня в Bash. Для быстрых тестов станции бюджет 60 с,
+тайм-аут одного теста 30 с. Подменяй часы, синхронизируй потоки событиями.
+[Настройки pytest](pyproject.toml) исключают `integration` и `manual`.
+
 ```bash
-pip install --group station/pyproject.toml:test   # зависимости набора, pip ≥ 25.1
-cd station && python -m pytest          # быстрый набор станции
-npx tsx --test web/lib/*.test.ts        # тесты наших фич веба, на рабочей машине
-bash station/run-tests.sh --patch       # тесты наших фич контроллера в образе
-bash station/run-tests.sh               # весь набор контроллера
+python -m pip install --group station/pyproject.toml:test   # pip ≥ 25.1
+(cd station && python -m pytest)
+npx tsx --tsconfig web/tsconfig.json --test web/lib/*.test.ts
 ```
+
+Веб требует зависимостей `web/`. Явный `--tsconfig` нужен для импортов `@/*`.
+Для контроллера [локальный набор](../CONTRIBUTING.md#checks) запускается
+на рабочей машине. Следующие команды тоже вводят на рабочей машине, но
+[раннер](run-tests.sh) выполняет их по SSH в образе на хосте станции.
+Параметры подключения берутся из `station/.env`.
+
+```bash
+bash station/run-tests.sh --patch       # изменённые тесты относительно UPSTREAM_BASE, без интеграций
+bash station/run-tests.sh               # набор образа, включая интеграции
+```
+
+Оба режима исключают `observatory-scale.test.ts` из-за нагрузки.
+`--patch` выбирает файлы по истории Git до `HEAD`, сам код берёт из образа
+или из уже доставленного `--src`. [Разбор пропусков и новых падений](docs/controller-changes.md#тесты--в-самом-образе).
 
 Раннер печатает `TESTS_DURATION <сек>s <имя теста>` для ночного отчёта о самых
 медленных проверках. У старых тестов без `node:test` время относится ко всему файлу.

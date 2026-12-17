@@ -21,10 +21,9 @@
 //    resolver refuses to act on, which presents as "I set it and nothing
 //    happened".
 //
-// Also pins the cold-load round trip for the two new settings keys, which is the
-// failure `controller/CLAUDE.md` documents twice: a field composed on the save
-// path but missing from load()'s stream block works for one process and then
-// vanishes on restart, with nothing in the logs.
+// Also pins the cold-load round trip for both settings keys. A saved field
+// missing from load()'s stream block vanishes on restart with nothing in the
+// logs. See the examples in docs/internals/controller.md#settings.
 
 import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync } from 'node:fs';

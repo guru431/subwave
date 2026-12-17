@@ -11,8 +11,7 @@
 //      exactly what it was written before and the controller's row never fires.
 //      Asserted over a COLD LOAD, because a key missing from load()'s
 //      composition still works for the rest of the process and then silently
-//      vanishes — the failure controller/CLAUDE.md says has already bitten
-//      twice.
+//      vanishes. See the two examples in docs/internals/controller.md#settings.
 //   2. THE COUNT. Every N track boundaries, one jingle, with the offer SPENT
 //      whether or not a clip could be drawn — which is what radio.liq's own
 //      `source.available` gate did ("skipping a jingle is the cheaper miss").
@@ -76,7 +75,7 @@ test('a hand-edited settings.json cannot half-enable the rotate', () => {
 });
 
 test('the key survives a COLD LOAD in both directions', async () => {
-  // The three-edits rule (controller/CLAUDE.md): a field missing from load()'s
+  // See docs/internals/controller.md#settings. A field missing from load()'s
   // composition validates, saves and works until the next restart, then
   // silently reverts. An in-process assertion passes on that broken code, so
   // this drops the cache and reads settings.json back off disk.

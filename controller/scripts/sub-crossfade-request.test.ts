@@ -4,7 +4,7 @@
 // hand over, so a source item whose entire playable span is under d never
 // reaches the output — it leaves dj_queue without airing and without an error.
 // Measured while testing #1582 with an 18s crossfade and a 15s stinger, and
-// written up in liquidsoap/CLAUDE.md beside the crossfade rule.
+// written up in docs/internals/liquidsoap.md#transitions beside the crossfade rule.
 //
 // The controller cannot observe that happening. proto_subhttp's outcome is a
 // curl verdict at RESOLUTION time — a 15s file downloads fine and is stamped

@@ -3,7 +3,7 @@
 // settings.load() composes each section explicitly and does not spread
 // DEFAULTS, so a block missing from that composition still validates, saves
 // and works for the rest of the process — then silently reverts on the next
-// cold load (controller/CLAUDE.md: #1317, #1327). For queue depth that revert
+// cold load (docs/internals/controller.md#settings: #1317, #1327). For queue depth that revert
 // is quiet in the worst way: the station drops back to depth 1 and nothing in
 // the logs says so. Hence a COLD-LOAD round trip, plus the normalisation of a
 // hand-edited value (pinned as it is, not as it might be) and the GET /settings

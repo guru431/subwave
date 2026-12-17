@@ -1,6 +1,10 @@
 # Deploying SUB/WAVE
 
-Three things to pick:
+This page covers upstream installations and local development. For an existing
+radio station, use the [fork deployment and recovery guide](../station/docs/deploy.md).
+The fork uses local image tags, an override and an additional room service.
+
+Choose the mode, installation method and wizard.
 
 1. **Mode** — `dev` (local hacking), `prod` (single-host, bundled Caddy), or `prod-byo` (you bring your own reverse proxy).
 2. **Install style** — `no-clone` (curl two files) or `cloned` (git clone the repo).
@@ -26,15 +30,17 @@ Everything below is the longer version.
 
 ## Modes: dev vs prod vs prod-byo
 
-The three compose files at the repo root.
+The three base compose files live at the repo root. The two GPU overlays modify the analyzer and heavy TTS services.
 
 ### `docker-compose.yml` — production with bundled Caddy (default)
 
 For a public single-host deploy — the file a fresh `docker compose up -d`
-picks up. Spins up **5 containers** (Caddy + Icecast + Liquidsoap +
-Controller + Web). **Only Caddy binds a host port** (default `:7700`);
+picks up. Caddy fronts the controller, web and broadcast services. Broadcast
+runs Icecast and Liquidsoap together. **Only Caddy binds a host port** (`${CADDY_PORT:-7700}:80`);
 everything else is internal to the docker network and reachable through
-Caddy's reverse proxy. Cloudflare is expected to terminate TLS in front.
+Caddy's reverse proxy. Terminate TLS in front of Caddy (`auto_https off`),
+for example with Cloudflare. Production sets `NODE_ENV=production`, so the
+controller requires `ADMIN_USER` and `ADMIN_PASS`. Set `SITE_URL` for public links.
 `radio.liq`, `sounds/`, and the Caddyfile are **baked into images** — no
 bind mounts, no clone needed.
 
@@ -72,21 +78,67 @@ it needs a web rebuild with `NEXT_PUBLIC_*` pointing at each.
 Copy-paste nginx, Nginx Proxy Manager, Traefik, and Cloudflare Tunnel
 configurations live in [Reverse-proxy recipes](reverse-proxy.md).
 
-### `docker-compose.dev.yml` — local development
+### Development
 
-For local hacking. Spins up **3 containers** (Icecast + Liquidsoap +
-Controller). The web UI runs **outside Docker** as a Next.js dev server
-(`npm run dev` on :7700) so JSX edits hot-reload instantly.
-`controller/src/`, `radio.liq`, and `sounds/` are **bind-mounted** so
-editing the controller, the mixer script, or dropping in new audio doesn't
-need a rebuild — the controller container runs under `tsx watch`.
+The [dev compose file](../docker-compose.dev.yml) runs broadcast (Icecast and
+Liquidsoap) and the controller. Next.js runs separately on port 7700. Use a
+fresh local root `.env` based on [the template](../.env.example). Avoid sharing
+`state/` with a running station. In `web/.env.local` set
 
-```bash
-docker compose -f docker-compose.dev.yml up -d   # icecast + liquidsoap + controller
-cd web && npm run dev                             # web UI on :7700, separate process
+```dotenv
+NEXT_PUBLIC_API_URL=http://localhost:7701
+NEXT_PUBLIC_STREAM_URL=http://localhost:7702/stream.mp3
 ```
 
-State lives at `./state/` (repo-local).
+Run from the root. `npm run dev` at the root opens the setup wizard.
+
+```bash
+npm --prefix web ci
+docker compose -f docker-compose.dev.yml up -d
+npm --prefix web run dev
+```
+
+Dev mounts `controller/src/`, `controller/scripts/`, `liquidsoap/radio.liq` and
+`sounds/`. The controller runs `tsx watch` and Next.js reloads web changes.
+Restart broadcast after editing the mixer. The default local state is `./state/`.
+The [analyzer](internals/infrastructure.md) starts by default, using the lean
+image unless `ANALYZER_HEAVY=1` selects CLAP and Demucs. [Heavy TTS](tts-heavy.md)
+uses `--profile tts-heavy` for Chatterbox and PocketTTS.
+
+### Rebuilds
+
+The dev commands below also work for local smoke tests on macOS.
+
+```bash
+docker compose -f docker-compose.dev.yml restart controller  # only when watch needs a restart
+docker compose -f docker-compose.dev.yml restart broadcast   # radio.liq
+npm run rebuild                                            # dev up -d --build
+```
+
+The upstream production images copy their sources during the build. A restart
+keeps the previous code. The base files pair published images
+(`ghcr.io/perminder-klair/subwave-*`, `SUBWAVE_VERSION` defaults to `latest`)
+with build definitions. The [image workflow](../.github/workflows/publish-images.yml)
+publishes tagged builds. For an authorised **upstream source** deployment, run
+only the command matching the changed service, then check logs, health and audio.
+
+```bash
+docker compose up -d --build controller
+docker compose up -d --build broadcast  # radio.liq, icecast.xml.template, Dockerfile.broadcast
+docker compose up -d --build web
+docker compose logs -f controller
+curl http://localhost:7700/api/health
+```
+
+Check a real GET of `/stream.mp3` for audible audio with the
+[health script](../.claude/skills/subwave-deploy/scripts/health-check.sh)
+and ffmpeg. A successful health response alone cannot detect a silent mix.
+For a previous upstream version see [rollback](updating.md#roll-back).
+
+The [CLI restart policy](../cli/src/commands/restart.ts) requests a controller
+rebuild in a clone, including dev. A plain `restart broadcast` restarts the
+service. Request a build for baked mixer changes. Without sources the CLI
+uses `up -d --force-recreate` for a requested rebuild.
 
 ---
 
@@ -147,6 +199,15 @@ npm run setup                                 # pick mode, answer prompts, done
 
 The CLI wizard prompts for mode (dev / prod / prod-byo), runs preflight (node, docker), collects Navidrome + LLM + admin creds + SITE_URL (prod only) + timezone, then brings the stack up and renders jingles.
 
+### Finding the installation
+
+The standalone `subwave` binary (default for fresh upstream installs), raw
+Compose and `npm start` in a clone use the same directory layout.
+[Home resolution](../cli/src/home.ts) tries `--home`, `SUBWAVE_HOME`,
+`~/.config/subwave/config.json`, a working directory containing `docker-compose.yml`,
+then `~/subwave` if present. A missing home is an error except during `init`.
+Check the resolved home before changing a stack.
+
 ### What every path writes to
 
 All three paths converge on the same files:
@@ -156,7 +217,25 @@ All three paths converge on the same files:
 - `state/settings.json` — DJ persona, jingle ratio, TTS choices (via the existing admin settings flow)
 - root `.env` — `ADMIN_USER`, `ADMIN_PASS`, `SITE_URL`, `TZ`, etc.
 
-Env vars in `.env` always win when set — the wizards only fill in fields env doesn't supply.
+Environment values take precedence. The [CLI](../cli/src/commands/setup.ts) and
+[browser](../controller/src/routes/onboarding.ts) wizards fill gaps.
+[First-run detection](../controller/src/setup/firstRun.ts) exposes `needsSetup`
+through `/state` when Navidrome credentials are missing from both sources.
+The web app then redirects to `/onboarding`.
+
+The [broadcast entrypoint](../docker/broadcast-entrypoint.sh) resolves
+`ICECAST_*_PASSWORD` from the environment, then `state/icecast-secrets.env`,
+then newly generated hex. It persists the result and exports it to Liquidsoap.
+Only for an approved rotation, account for environment overrides, remove the
+persisted secrets file and restart broadcast.
+
+The controller calls [`ensureDefaultIdent`](../controller/src/broadcast/jingles.ts)
+at startup to seed the built-in ident and refresh absolute paths in `jingles.m3u`.
+On a running upstream stack [generate-jingles.sh](../scripts/generate-jingles.sh)
+can replace the `jingle-*.wav` renders in the active station’s `jingles/` directory
+and rewrite the playlist using Piper in the controller. Check the target and
+obtain approval for replacement. Liquidsoap watches the M3U and reloads it
+without a restart. Preserve the [fork’s disabled automatic jingle](../station/docs/deploy.md#встроенный-английский-джингл).
 
 ---
 
@@ -186,13 +265,13 @@ npm start                       # status + menu
 npm start -- status             # snapshot of stack + now-playing + recent events
 npm start -- doctor             # full diagnostic sweep
 npm start -- logs controller    # tail one service
-npm start -- restart liquidsoap # plain restart (radio.liq is bind-mounted in dev)
+npm start -- restart broadcast  # plain restart (radio.liq is bind-mounted in dev)
 npm start -- restart controller # rebuild + recreate (source is COPY-d at build)
 
 # Updates (cloned prod installs)
 ./scripts/update.sh             # git pull + rebuild changed services + recreate
 
-# Render station idents
+# Replace the upstream script's rendered station idents after approval
 ./scripts/generate-jingles.sh   # writes WAVs into state/jingles/
 
 # Health probe (cron-friendly, exits 0/1)
@@ -231,7 +310,7 @@ Everything that survives `docker compose down` lives in `state/`:
 | `logs/` | Controller + Liquidsoap | Event logs |
 | `stems/` | Analyzer | Cached Demucs stem windows for stem-blend transitions — byte-budgeted by `audio.stemCacheGb` (Settings → Transitions) |
 | `transitions/` | Analyzer | Rendered stem-blend clips (swept after ~1h) |
-| `next.txt`, `jingle-now.txt`, `say.txt`, `intro.txt`, `auto.m3u`, `now-playing.json` | Controller ⇄ Liquidsoap | File-based IPC (see `CLAUDE.md`) |
+| `next.txt`, `jingle-now.txt`, `say.txt`, `intro.txt`, `auto.m3u`, `now-playing.json` | Controller ⇄ Liquidsoap | See [file ownership, markers and polling](internals/architecture.md#file-exchange) |
 
 Back up `state/` to back up everything. Don't `git clean -dffx` without
 checking — `state/` lives inside the repo by default (`STATE_DIR=./state`)

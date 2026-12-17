@@ -32,7 +32,7 @@ const version = resolveAppVersion();
 const nextConfig = {
   output: 'standalone',
   reactStrictMode: true,
-  // AGENTS.md is a repository symlink. Prevent next dev from editing it.
+  // Keep next dev from rewriting the repository's web/AGENTS.md.
   agentRules: false,
   experimental: {
     agentUpgrade: false,

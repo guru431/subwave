@@ -115,7 +115,7 @@ export function DislikesCard() {
     key: libraryKeys.dislikes(),
     adminFetch,
     enabled: ready && hydrated && !!auth,
-    // Normalised inside the request (web/CLAUDE.md, rule 3): the cache holds
+    // Normalised inside the request (docs/internals/web.md#admin-queries, rule 3): the cache holds
     // exactly what renders — suggestions minus whatever the blocklist catches.
     request: async (fetcher, signal) => {
       let r: Response;

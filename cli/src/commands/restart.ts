@@ -1,6 +1,6 @@
-// `subwave restart [service]` — the rebuild-vs-restart split from CLAUDE.md. The
-// controller COPYs its source at build time, so it always needs a rebuild;
-// broadcast bind-mounts radio.liq in dev but bakes it in prod, so only prod does.
+// `subwave restart [service]` — see docs/deployment.md#rebuilds.
+// The CLI requests a controller rebuild even in dev. Dev bind-mounts radio.liq.
+// Production bakes it into broadcast, so request a rebuild after mixer edits.
 
 import { detectCompose, listDeclaredServices, type ComposeFile, type ComposeEnv } from '../compose.ts';
 import { composeRestart, composeUpBuild, composeUpRecreate } from '../docker.ts';

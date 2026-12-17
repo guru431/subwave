@@ -1,6 +1,6 @@
 # SUB/WAVE native app
 
-Native iOS + Android player for [SUB/WAVE](../README.md) — built with Expo + react-native-track-player. Full feature parity with the web player (`../web`), multi-station: enter any SUB/WAVE station's URL, switch between them, with one featured default.
+Native iOS + Android player for [SUB/WAVE](../README.md) — built with Expo + react-native-track-player. The player supports now-playing, booth, timeline, requests, schedule and themes. Listeners can enter any station URL and switch between stations, with one featured default.
 
 ## Stack
 
@@ -32,7 +32,11 @@ npm start                        # expo start --dev-client
 
 ## Release & updates
 
-Two ways to ship, decided by what a change touches:
+The upstream EAS project is `@pinku1/subwave` (bundle `com.getsubwave.app`).
+Use [device testing](docs/TESTING.md) for TestFlight, Android internal
+distribution and the iOS 18+ Live Activity mirrored to Apple Watch Smart
+Stack. A standalone watch app is tracked separately in #1488. Check the
+target project before any authorised release.
 
 - **JS/TS only** (components, hooks, styles, copy, logic) → **OTA** via `expo-updates`: `eas update --channel <preview|production>`. No store round-trip.
 - **Native** (a dep add/upgrade, `patches/`, a config plugin, `app.json` native sections) → **new store build**: `eas build --profile production --platform <ios|android>` then `eas submit`.
@@ -46,14 +50,14 @@ Channels map to build profiles in `eas.json` (`preview` / `production`). Store-s
 The default/featured station is one line in `app.json`:
 
 ```json
-"extra": { "featuredStation": { "url": "https://radio.getsubwave.com", "name": "SUB/WAVE" } }
+"extra": { "featuredStation": { "url": "https://www.getsubwave.com", "name": "SUB/WAVE" } }
 ```
 
-Listeners can still enter any station URL on first launch and switch between them (stored locally in AsyncStorage). The app talks to `{stationURL}/api/*` and streams `{stationURL}/stream.mp3` (MP3 only — same universal-floor reasoning as the web player; Opus/Ogg is skipped).
+Listeners can still enter any station URL on first launch and switch between them (stored locally in AsyncStorage). The app talks to `{stationURL}/api/*`. MP3 is the default and the only Cast format. The SIGNAL row saves a format per station. [streamFormat.ts](src/lib/streamFormat.ts) checks `/now-playing` flags and device support before offering AAC or, on Android, Opus and FLAC. AVPlayer cannot demux Ogg.
 
 ## Architecture
 
-The structural difference from the web player: the web bakes its base URL in at build time (`NEXT_PUBLIC_API_URL`). Here the base is resolved at **runtime** from `StationContext` and threaded through `createApi(base)` (`src/lib/api.ts`). Every hook/screen reads `api`/`base` from context. Optional station logins are stored separately in the platform keychain/keystore; saved and displayed station URLs never contain credentials.
+Both clients support switching stations. The web build can override the default origin with `NEXT_PUBLIC_API_URL`. The app resolves the base at **runtime** from `StationContext` and threaded through `createApi(base)` (`src/lib/api.ts`). Every hook/screen reads `api`/`base` from context. Optional station logins are stored separately in the platform keychain/keystore; saved and displayed station URLs never contain credentials. Expo SecureStore supplies HTTP Basic credentials to the live client. AVPlayer receives the stream header explicitly.
 
 - `src/config/StationContext.tsx` — active station + recents + switch/forget (the runtime base)
 - `src/theme/ThemeContext.tsx` — station theme via NativeWind `vars()`; per-listener override
