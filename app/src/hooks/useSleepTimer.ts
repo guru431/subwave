@@ -27,10 +27,7 @@ export function useSleepTimer(onExpire: () => void): SleepTimer {
   useEffect(() => { onExpireRef.current = onExpire; }, [onExpire]);
 
   useEffect(() => {
-    if (armed == null) {
-      setRemainingSec(null);
-      return;
-    }
+    if (armed == null) return;
     const tick = () => {
       const left = Math.ceil((armed.endsAt - Date.now()) / 1000);
       if (left <= 0) {
@@ -41,12 +38,12 @@ export function useSleepTimer(onExpire: () => void): SleepTimer {
       }
       setRemainingSec(left);
     };
-    tick();
     const id = setInterval(tick, 1000);
     return () => clearInterval(id);
   }, [armed]);
 
   const start = useCallback((minutes: number) => {
+    setRemainingSec(Math.ceil(minutes * 60));
     setArmed({ endsAt: Date.now() + minutes * 60_000, minutes });
   }, []);
   const cancel = useCallback(() => setArmed(null), []);
@@ -54,7 +51,7 @@ export function useSleepTimer(onExpire: () => void): SleepTimer {
   return {
     active: armed != null,
     armedMinutes: armed?.minutes ?? null,
-    remainingSec,
+    remainingSec: armed ? remainingSec : null,
     start,
     cancel,
   };

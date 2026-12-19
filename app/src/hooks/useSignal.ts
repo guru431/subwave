@@ -42,14 +42,14 @@ export function useSignal({ api, tunedIn, status, offline }: UseSignalOptions): 
   const [failed, setFailed] = useState(false);
   const appActive = useAppActive();
   const failsRef = useRef(0);
+  if ((!tunedIn || offline) && (failed || latencyMs != null)) {
+    setLatencyMs(null);
+    setFailed(false);
+  }
 
   useEffect(() => {
     if (!api || !tunedIn || offline || !appActive) {
-      if (!tunedIn || offline) {
-        setLatencyMs(null);
-        setFailed(false);
-        failsRef.current = 0;
-      }
+      if (!tunedIn || offline) failsRef.current = 0;
       return;
     }
 

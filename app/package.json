@@ -43,6 +43,8 @@
   "devDependencies": {
     "@types/react": "~19.2.2",
     "babel-preset-expo": "~56.0.0",
+    "eslint": "^9.39.5",
+    "eslint-config-expo": "~56.0.4",
     "patch-package": "^8.0.1",
     "tsx": "^4.19.2",
     "typescript": "~6.0.3"

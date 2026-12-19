@@ -23,15 +23,15 @@ export function useTrackLike(api: StationApi | null, songId: string | null): Tra
   // status fetch flips it on.
   const [enabled, setEnabled] = useState(false);
   const [state, setState] = useState<{ songId: string | null; liked: boolean; count: number }>({
-    songId: null,
+    songId,
     liked: false,
     count: 0,
   });
   const [pending, setPending] = useState(false);
+  if (state.songId !== songId) setState({ songId, liked: false, count: 0 });
 
   useEffect(() => {
     let cancelled = false;
-    setState({ songId, liked: false, count: 0 });
     if (!api || !songId) return;
     api.likeStatus().then((st) => {
       if (cancelled || !st) return;
@@ -52,7 +52,7 @@ export function useTrackLike(api: StationApi | null, songId: string | null): Tra
     try {
       const res = await api.likeCurrent(songId);
       if (res && (res.ok || res.alreadyLiked)) {
-        setState({ songId, liked: true, count: res.count ?? 0 });
+        setState(prev => prev.songId === songId ? { songId, liked: true, count: res.count ?? 0 } : prev);
       }
     } finally {
       setPending(false);

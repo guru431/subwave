@@ -83,7 +83,7 @@ export interface ScheduleShow {
   guestPersonaIds?: string[];
 }
 /** 7 entries (Sun=0..Sat=6), each a 24-slot array of showId|null. */
-export type ScheduleGrid = Record<number, Array<string | null>>;
+export type ScheduleGrid = Record<number, (string | null)[]>;
 export interface SchedulePayload {
   personas: SchedulePersona[];
   shows: ScheduleShow[];

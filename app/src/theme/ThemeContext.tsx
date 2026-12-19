@@ -15,7 +15,7 @@ import React, {
   useMemo,
   useState,
 } from 'react';
-import { View } from 'react-native';
+import { processColor, View } from 'react-native';
 import { useStation } from '@/config/StationContext';
 import type { Theme, ThemeMode } from '@/lib/types';
 
@@ -58,10 +58,9 @@ const LIGHT_DEFAULTS: ResolvedColors = {
 // RN and Skia parse only hex / rgb(a) / hsl(a) / named colors, not the oklch()
 // and color-mix() the /themes registry uses. Anything unparseable falls back
 // to the token's default for the mode.
-const RN_COLOR_RE = /^(#([0-9a-f]{3,8})|rgba?\(|hsla?\(|transparent$)/i;
 function safeColor(value: string | undefined, fallback: string): string {
-  if (value && RN_COLOR_RE.test(value.trim())) return value;
-  return fallback;
+  const color = value?.trim();
+  return color && processColor(color) != null ? color : fallback;
 }
 
 function colorsFromTokens(

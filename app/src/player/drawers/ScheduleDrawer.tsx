@@ -70,7 +70,7 @@ interface Slot {
 }
 
 function collapseSlots(
-  dayGrid: Array<string | null>,
+  dayGrid: (string | null)[],
   shows: ScheduleShow[],
   personas: SchedulePersona[],
 ): Slot[] {
@@ -109,9 +109,9 @@ export default function ScheduleDrawer({ api, activeShow, context }: ScheduleDra
 
   useEffect(() => {
     if (!appActive) return;
-    setNow(new Date()); // catch up immediately on foreground
+    const first = requestAnimationFrame(() => setNow(new Date()));
     const t = setInterval(() => setNow(new Date()), 1000);
-    return () => clearInterval(t);
+    return () => { cancelAnimationFrame(first); clearInterval(t); };
   }, [appActive]);
 
   useEffect(() => {

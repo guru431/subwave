@@ -58,6 +58,7 @@ public class SubwaveLiveActivityModule: Module {
   /// previous song's cover over the current one.
   @MainActor private var lastArtworkKey: String?
   @MainActor private var inFlightArtworkKey: String?
+  @MainActor private var artworkRequest: UUID?
 
   public func definition() -> ModuleDefinition {
     Name("SubwaveLiveActivity")
@@ -113,7 +114,7 @@ public class SubwaveLiveActivityModule: Module {
     guard #available(iOS 17.0, *) else { return false }
     guard ActivityAuthorizationInfo().areActivitiesEnabled else { return false }
     // Never stack after a station switch, hot reload or an interrupted run.
-    await endAll()
+    await stopActivity()
     let attributes = SubwaveLiveAttributes(station: config.station, accent: config.accent)
     let content = contentState(from: state)
     do {
@@ -141,10 +142,11 @@ public class SubwaveLiveActivityModule: Module {
 
   @MainActor private func stopActivity() async {
     guard #available(iOS 17.0, *) else { return }
-    await endAll()
+    artworkRequest = nil
     lastState = nil
     lastArtworkKey = nil
     inFlightArtworkKey = nil
+    await endAll()
   }
 
   @MainActor private func remember(_ content: SubwaveLiveAttributes.ContentState, key: String?) {
@@ -204,12 +206,16 @@ public class SubwaveLiveActivityModule: Module {
       inFlightArtworkKey != key
     else { return }
 
+    let request = UUID()
+    artworkRequest = request
     inFlightArtworkKey = key
     LiveActivityArtwork.fetch(key: key, url: url, headers: state.artworkHeaders) {
       [weak self] name in
       guard let self else { return }
       Task { @MainActor in
-        if self.inFlightArtworkKey == key { self.inFlightArtworkKey = nil }
+        guard self.artworkRequest == request else { return }
+        self.artworkRequest = nil
+        self.inFlightArtworkKey = nil
         guard let name, self.lastArtworkKey == key, var content = self.lastState else { return }
         guard content.artwork != name else { return }
         content.artwork = name

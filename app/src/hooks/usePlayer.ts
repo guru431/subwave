@@ -55,13 +55,14 @@ const CHURN_LIMIT = 4;
 
 export function usePlayer(
   api: StationApi | null,
+  tunedIn: boolean,
+  setTunedIn: (value: boolean) => void,
   initialVolume = 1,
   // From useConnectivity: a regained link reconnects immediately rather than
   // waiting out the watchdog.
   isConnected: boolean | null = null,
   streamFormat: StreamFormat = 'mp3',
 ): Player {
-  const [tunedIn, setTunedIn] = useState(false);
   const [status, setStatus] = useState<PlayerStatus>('idle');
   const [playingFormat, setPlayingFormat] = useState<StreamFormat | null>(null);
   const [output, setOutput] = useState('Device audio');
@@ -70,6 +71,7 @@ export function usePlayer(
   const preMuteVolume = useRef(initialVolume || 1);
 
   const tunedInRef = useRef(tunedIn);
+  const volumeRef = useRef(volume);
   const apiRef = useRef(api);
   const formatRef = useRef(streamFormat);
   const watchdog = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -87,6 +89,7 @@ export function usePlayer(
   useEffect(() => { setupPlayer().catch(() => {}); }, []);
 
   useEffect(() => {
+    volumeRef.current = volume;
     TrackPlayer.setVolume(volume).catch(() => {});
   }, [volume]);
 
@@ -140,12 +143,12 @@ export function usePlayer(
     setStatus('connecting');
     try {
       await loadAndPlay({ url: a.streamUrl(formatRef.current), headers: a.streamHeaders() });
-      await TrackPlayer.setVolume(volume);
+      await TrackPlayer.setVolume(volumeRef.current);
     } catch {
       // A throw here may not surface as a PlaybackError event, so re-arm here.
       if (tunedInRef.current) armWatchdogRef.current(nextRetryDelay());
     }
-  }, [clearWatchdog, volume, nextRetryDelay]);
+  }, [clearWatchdog, nextRetryDelay]);
 
   const armWatchdog = useCallback(
     (delay: number) => {
@@ -256,7 +259,7 @@ export function usePlayer(
       TrackPlayer.stop().catch(() => {});
     });
     return () => sub?.remove();
-  }, [clearWatchdog]);
+  }, [clearWatchdog, setTunedIn]);
 
   // Keyed on the false → true transition so a steady-state `true` never fires
   // it. The watchdog still covers stream-side deaths where the link held.
@@ -277,7 +280,7 @@ export function usePlayer(
     setTunedIn(false);
     setStatus('idle');
     teardown().catch(() => {});
-  }, [clearWatchdog]);
+  }, [clearWatchdog, setTunedIn]);
 
   // On a station switch selectStation has already torn the stream down at the
   // RNTP level; drop local tuned-in state so the UI doesn't claim "on air"
@@ -316,9 +319,9 @@ export function usePlayer(
     setTunedIn(true);
     setStatus('connecting');
     loadAndPlay({ url: a.streamUrl(formatRef.current), headers: a.streamHeaders() })
-      .then(() => TrackPlayer.setVolume(volume))
+      .then(() => TrackPlayer.setVolume(volumeRef.current))
       .catch(() => { if (tunedInRef.current) armWatchdog(nextRetryDelay()); });
-  }, [stop, volume, armWatchdog, nextRetryDelay]);
+  }, [stop, armWatchdog, nextRetryDelay, setTunedIn]);
 
   const setVolume = useCallback((v: number) => {
     setVolumeState(Math.max(0, Math.min(1, v)));

@@ -1,30 +1,19 @@
 // The "DJ is on the mic" window as a boolean, closing itself on a timer. The
 // rule lives in lib/voice-turn.ts; this is just its state machine.
 
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useSyncExternalStore } from 'react';
 import { TALKING_LINGER_MS, lastVoiceTurnTime } from '@/lib/voice-turn';
 import type { SessionTurn } from '@/lib/types';
 
 export function useTalking(boothFeed: SessionTurn[] | undefined): boolean {
-  const [talking, setTalking] = useState(false);
   const lastVoiceTs = useMemo(() => lastVoiceTurnTime(boothFeed), [boothFeed]);
-
-  useEffect(() => {
-    if (lastVoiceTs == null) {
-      setTalking(false);
-      return;
-    }
-    // Measured from the turn's own stamp, not from now: a poll can land a
-    // 20s-old link, and an already-expired one must never open the window.
-    const remaining = TALKING_LINGER_MS - (Date.now() - lastVoiceTs);
-    if (remaining <= 0) {
-      setTalking(false);
-      return;
-    }
-    setTalking(true);
-    const id = setTimeout(() => setTalking(false), remaining);
+  const until = lastVoiceTs == null ? 0 : lastVoiceTs + TALKING_LINGER_MS;
+  const subscribe = useCallback((notify: () => void) => {
+    const remaining = until - Date.now();
+    if (remaining <= 0) return () => {};
+    const id = setTimeout(notify, remaining);
     return () => clearTimeout(id);
-  }, [lastVoiceTs]);
+  }, [until]);
 
-  return talking;
+  return useSyncExternalStore(subscribe, () => Date.now() < until, () => false);
 }

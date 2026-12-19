@@ -198,6 +198,9 @@ export function useStationFeed(
           promoteTimerRef.current = setTimeout(commit, wait);
         }
       } else {
+        if (promoteTimerRef.current) clearTimeout(promoteTimerRef.current);
+        promoteTimerRef.current = null;
+        pendingTrackRef.current = null;
         // Same track: converge on the server stamp, ignoring drift under 2.5s.
         if (Number.isFinite(serverStart)) {
           const prev = trackStartRef.current;

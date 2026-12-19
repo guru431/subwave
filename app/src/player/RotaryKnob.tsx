@@ -2,7 +2,7 @@
 // with the level. Drag up/right to raise, down/left to lower, cumulative from
 // the grab point.
 
-import { useRef } from 'react';
+import { useLayoutEffect, useState } from 'react';
 import { PanResponder, View } from 'react-native';
 import Svg, { Line } from 'react-native-svg';
 import { useTheme } from '@/theme/ThemeContext';
@@ -18,23 +18,23 @@ export interface RotaryKnobProps {
 
 export default function RotaryKnob({ value, onChange, size = 44 }: RotaryKnobProps) {
   const { colors } = useTheme();
-  const valueRef = useRef(value);
-  valueRef.current = value;
-  const startRef = useRef(value);
-
-  const pan = useRef(
-    PanResponder.create({
+  // Keep the responder across renders, including the volume changes it emits.
+  const [pan] = useState(() => {
+    let start = 0;
+    let current = value;
+    let emit = onChange;
+    const responder = PanResponder.create({
       onStartShouldSetPanResponder: () => true,
       onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dx) > 1 || Math.abs(g.dy) > 1,
-      onPanResponderGrant: () => {
-        startRef.current = valueRef.current;
-      },
-      onPanResponderMove: (_, g) => {
-        const delta = (-g.dy + g.dx) / 200;
-        onChange(clamp(startRef.current + delta));
-      },
-    }),
-  ).current;
+      onPanResponderGrant: () => { start = current; },
+      onPanResponderMove: (_, g) => emit(clamp(start + (-g.dy + g.dx) / 200)),
+    });
+    return {
+      panHandlers: responder.panHandlers,
+      sync(next: number, change: (v: number) => void) { current = next; emit = change; },
+    };
+  });
+  useLayoutEffect(() => pan.sync(value, onChange), [pan, value, onChange]);
 
   const angle = -135 + value * 270;
   const c = size / 2;

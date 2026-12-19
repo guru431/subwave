@@ -174,10 +174,8 @@ export default function PlayerScreen() {
 
   const { isConnected } = useConnectivity();
 
-  // The feed must be called before the player (the player tunes with a format
-  // validated against the feed's streamInfo), but the feed's backgroundPoll
-  // depends on the player's tunedIn. `bgPoll` breaks that cycle.
-  const [bgPoll, setBgPoll] = useState(false);
+  // Local playback and the background feed share one tune-in state.
+  const [localTunedIn, setLocalTunedIn] = useState(false);
   const {
     nowPlaying,
     context,
@@ -199,26 +197,20 @@ export default function PlayerScreen() {
     // Tuned in locally: a slow background poll keeps the lock screen current.
     // Idle or casting polls nothing (casting has no local audio session, so
     // the OS suspends us in the background anyway).
-  } = useStationFeed(api, { backgroundPoll: bgPoll });
+  } = useStationFeed(api, { backgroundPoll: localTunedIn });
   const boothFeed = session.messages;
 
   // Per-station format pick, gated on platform decodability and the mounts the
   // station serves.
   const streamFormat = useStreamFormat(api?.base ?? null, streamInfo);
-  const localPlayer = usePlayer(api, 1, isConnected, streamFormat.format);
-  useEffect(() => {
-    setBgPoll(localPlayer.tunedIn);
-  }, [localPlayer.tunedIn]);
+  const localPlayer = usePlayer(api, localTunedIn, setLocalTunedIn, 1, isConnected, streamFormat.format);
 
   const stationName = typeof dj?.station === 'string' ? dj.station : undefined;
   const djName = typeof dj?.name === 'string' ? dj.name : undefined;
 
-  const coverSrc = useMemo(
-    () => (api && nowPlaying?.subsonic_id ? api.cover(nowPlaying.subsonic_id) : null),
-    [api, nowPlaying?.subsonic_id],
-  );
-
-  const trackLike = useTrackLike(api, nowPlaying?.subsonic_id ?? null);
+  const songId = nowPlaying?.subsonic_id ?? null;
+  const coverSrc = useMemo(() => (api && songId ? api.cover(songId) : null), [api, songId]);
+  const trackLike = useTrackLike(api, songId);
 
   // Cast merged over the local player: with no session this is localPlayer
   // untouched; while connected it re-targets the Cast device and local
@@ -286,8 +278,7 @@ export default function PlayerScreen() {
   const pagerRef = useRef<ScrollView>(null);
   const [pagerW, setPagerW] = useState(0);
   const [active, setActive] = useState(HOME_INDEX);
-  const activeRef = useRef(HOME_INDEX);
-  const scrollX = useRef(new Animated.Value(0)).current;
+  const [scrollX] = useState(() => new Animated.Value(0));
   const didInit = useRef(false);
 
   const onPagerLayout = (e: LayoutChangeEvent) => {
@@ -317,10 +308,7 @@ export default function PlayerScreen() {
             0,
             Math.min(PAGES.length - 1, Math.round(e.nativeEvent.contentOffset.x / pagerW)),
           );
-          if (idx !== activeRef.current) {
-            activeRef.current = idx;
-            setActive(idx);
-          }
+          setActive(idx);
         },
       }),
     [scrollX, pagerW],
@@ -331,7 +319,6 @@ export default function PlayerScreen() {
       if (pagerW <= 0) return;
       Haptics.selectionAsync().catch(() => {});
       pagerRef.current?.scrollTo({ x: i * pagerW, animated: true });
-      activeRef.current = i;
       setActive(i);
     },
     [pagerW],

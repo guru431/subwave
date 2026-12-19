@@ -4,7 +4,7 @@
 // /now-playing advertises, so a mount turned off drops listeners back to the
 // MP3 floor on their next reconnect.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   availableFormats,
   effectiveFormat,
@@ -30,28 +30,21 @@ export function useStreamFormat(
   base: string | null,
   streamInfo: StreamInfo | null,
 ): StreamFormatControl {
-  const [preference, setPreference] = useState<StreamFormat>('mp3');
-
-  // On switch, reset to the default first so station B never briefly tunes
-  // with station A's preference.
-  const baseRef = useRef(base);
+  const [pick, setPick] = useState<{ base: string | null; format: StreamFormat } | null>(null);
+  const preference = pick?.base === base ? pick.format : 'mp3';
   useEffect(() => {
-    baseRef.current = base;
-    setPreference('mp3');
     if (!base) return;
     let alive = true;
-    loadFormatPref(base).then((stored) => {
-      if (alive && stored && baseRef.current === base) setPreference(stored);
+    loadFormatPref(base).then(stored => {
+      if (alive && stored) setPick(prev => prev?.base === base ? prev : { base, format: stored });
     });
-    return () => {
-      alive = false;
-    };
+    return () => { alive = false; };
   }, [base]);
 
-  const setFormat = useCallback((f: StreamFormat) => {
-    setPreference(f);
-    if (baseRef.current) void saveFormatPref(baseRef.current, f);
-  }, []);
+  const setFormat = useCallback((format: StreamFormat) => {
+    setPick({ base, format });
+    if (base) void saveFormatPref(base, format);
+  }, [base]);
 
   const options = useMemo(() => availableFormats(streamInfo), [streamInfo]);
   const format = useMemo(() => effectiveFormat(preference, streamInfo), [preference, streamInfo]);

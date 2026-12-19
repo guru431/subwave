@@ -65,16 +65,22 @@ export function useCast(
   const metaRef = useRef(meta);
   useEffect(() => { metaRef.current = meta; }, [meta]);
 
-  const loadToCast = useCallback(async (c: RemoteMediaClient) => {
+  const loadAttempt = useRef(0);
+  useEffect(() => () => { loadAttempt.current++; }, [client, api?.base]);
+
+  const loadToCast = useCallback(async (c: RemoteMediaClient, handoff = false) => {
     const a = apiRef.current;
     if (!a) return;
+    const attempt = ++loadAttempt.current;
     // Optimistic: the facade's tunedIn must not blip false during handoff
     // (PlayerScreen disarms the sleep timer on a true→false transition).
     setCastTunedIn(true);
     try {
       await loadLiveStream(c, { url: a.streamUrl(), ...metaRef.current });
     } catch {
+      if (attempt !== loadAttempt.current) return;
       setCastTunedIn(false);
+      if (handoff) localRef.current.tune();
     }
   }, []);
 
@@ -92,7 +98,7 @@ export function useCast(
       }).catch(() => {});
       if (castable && localRef.current.tunedIn) {
         localRef.current.stop();
-        void loadToCast(client);
+        void loadToCast(client, true);
       }
     } else if (prev && !client) {
       // Disconnected: resume locally if we were remote-tuned.
@@ -102,30 +108,24 @@ export function useCast(
     }
   }, [client, castable, session, loadToCast]);
 
-  // Adopt an already-running session (app restart while the speaker plays) so
-  // the UI doesn't show a dark power ring over live audio.
-  useEffect(() => {
-    if (!connected || castTunedInRef.current) return;
-    const a = apiRef.current;
-    if (!a) return;
-    const url = mediaStatus?.mediaInfo?.contentUrl;
+  // React to a new receiver report only. An idle reason from the previous
+  // stream must not cancel a fresh load before the receiver acknowledges it.
+  const [lastStatus, setLastStatus] = useState<typeof mediaStatus>(null);
+  if (mediaStatus !== lastStatus) {
+    setLastStatus(mediaStatus);
     const ps = mediaStatus?.playerState;
+    if (connected && ps === MediaPlayerState.IDLE && mediaStatus?.idleReason) {
+      setCastTunedIn(false);
+    }
+    // Adopt a session already playing this station after an app restart.
+    const url = mediaStatus?.mediaInfo?.contentUrl;
     if (
-      url && url.startsWith(a.streamUrl()) &&
+      connected && api && url?.startsWith(api.streamUrl()) &&
       (ps === MediaPlayerState.PLAYING || ps === MediaPlayerState.BUFFERING || ps === MediaPlayerState.LOADING)
     ) {
       setCastTunedIn(true);
     }
-  }, [connected, mediaStatus]);
-
-  // Terminal receiver idle: reflect tuned-out rather than spinning forever.
-  // idleReason is undefined outside a terminal idle (e.g. while loading).
-  useEffect(() => {
-    if (!castTunedIn) return;
-    if (mediaStatus?.playerState === MediaPlayerState.IDLE && mediaStatus.idleReason) {
-      setCastTunedIn(false);
-    }
-  }, [mediaStatus, castTunedIn]);
+  }
 
   // Station switch while casting stops playback, matching the local player.
   const prevBaseRef = useRef(api?.base ?? null);
@@ -141,6 +141,7 @@ export function useCast(
 
   const castTune = useCallback(() => {
     if (castTunedInRef.current) {
+      loadAttempt.current++;
       client?.stop().catch(() => {});
       setCastTunedIn(false);
       return;
@@ -149,6 +150,7 @@ export function useCast(
   }, [client, loadToCast]);
 
   const castStop = useCallback(() => {
+    loadAttempt.current++;
     client?.stop().catch(() => {});
     setCastTunedIn(false);
   }, [client]);
@@ -158,7 +160,7 @@ export function useCast(
       const clamped = Math.max(0, Math.min(1, v));
       setCastVolume(clamped);
       try {
-        session?.setVolume(clamped);
+        void Promise.resolve(session?.setVolume(clamped)).catch(() => {});
       } catch {
         /* device may reject volume control (fixed-volume sinks) */
       }
@@ -173,7 +175,7 @@ export function useCast(
       const next = v > 0 ? 0 : preMuteVolume.current || 1;
       if (v > 0) preMuteVolume.current = v;
       try {
-        session?.setVolume(next);
+        void Promise.resolve(session?.setVolume(next)).catch(() => {});
       } catch {
         /* fixed-volume sink */
       }
@@ -194,9 +196,11 @@ export function useCast(
 
   // `castTunedIn || local.tunedIn` keeps the facade's tunedIn continuously
   // true across the connect handoff (local flips false as cast flips true).
+  // A failed handoff returns playback and controls to the local player.
+  const remote = connected && (castTunedIn || !local.tunedIn);
   const player: Player = useMemo(
     () =>
-      connected
+      remote
         ? {
             tunedIn: castTunedIn || local.tunedIn,
             status: castStatus,
@@ -211,15 +215,15 @@ export function useCast(
             reconnects: 0,
           }
         : local,
-    [connected, castTunedIn, castStatus, castVolume, castSetVolume, castTune, castStop, castToggleMute, device?.friendlyName, local],
+    [remote, castTunedIn, castStatus, castVolume, castSetVolume, castTune, castStop, castToggleMute, device, local],
   );
 
   return {
     player,
     cast: {
       available: castable && castState != null,
-      connected,
-      deviceName: connected ? device?.friendlyName ?? null : null,
+      connected: remote,
+      deviceName: remote ? device?.friendlyName ?? null : null,
     },
   };
 }

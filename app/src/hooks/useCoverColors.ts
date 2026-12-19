@@ -14,13 +14,11 @@ export interface CoverColors {
 const EMPTY: CoverColors = { vibrant: null, average: null };
 
 export function useCoverColors(coverSrc: string | null): CoverColors {
-  const [colors, setColors] = useState<CoverColors>(EMPTY);
+  const [sample, setSample] = useState<{ src: string; colors: CoverColors } | null>(null);
 
   useEffect(() => {
-    if (!coverSrc) {
-      setColors(EMPTY);
-      return;
-    }
+    if (!coverSrc) return;
+    const setColors = (colors: CoverColors) => setSample({ src: coverSrc, colors });
     let cancelled = false;
     getColors(coverSrc, { cache: true, key: coverSrc, quality: 'low' })
       .then((res) => {
@@ -42,5 +40,5 @@ export function useCoverColors(coverSrc: string | null): CoverColors {
     };
   }, [coverSrc]);
 
-  return colors;
+  return sample?.src === coverSrc ? sample.colors : EMPTY;
 }

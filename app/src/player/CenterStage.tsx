@@ -51,6 +51,17 @@ export interface CenterStageProps {
   onOpenTimeline: () => void;
 }
 
+function useBurst(key: string | number | null) {
+  const [burst, setBurst] = useState({ key, active: key != null });
+  if (burst.key !== key) setBurst({ key, active: key != null });
+  useEffect(() => {
+    if (key == null) return;
+    const timer = setTimeout(() => setBurst({ key, active: false }), 3000);
+    return () => clearTimeout(timer);
+  }, [key]);
+  return burst.active;
+}
+
 export default function CenterStage({
   nowPlaying,
   coverSrc,
@@ -83,22 +94,8 @@ export default function CenterStage({
     return null;
   }, [feed]);
 
-  const [trackBurst, setTrackBurst] = useState(false);
-  useEffect(() => {
-    if (!subsonicId) return;
-    setTrackBurst(true);
-    const t = setTimeout(() => setTrackBurst(false), 3000);
-    return () => clearTimeout(t);
-  }, [subsonicId]);
-
-  const [djBurst, setDjBurst] = useState(false);
-  useEffect(() => {
-    if (latestDjTurnT == null) return;
-    setDjBurst(true);
-    const t = setTimeout(() => setDjBurst(false), 3000);
-    return () => clearTimeout(t);
-  }, [latestDjTurnT]);
-
+  const trackBurst = useBurst(subsonicId);
+  const djBurst = useBurst(latestDjTurnT);
   const burst = trackBurst || djBurst;
 
   const elapsedLabel = has
