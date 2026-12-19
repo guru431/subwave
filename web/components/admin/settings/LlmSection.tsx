@@ -105,6 +105,9 @@ function HeaderRowsEditor({
     const value = (r.value || '').trim();
     if (!name && !value) return '';
     if (!name) return 'Name a header';
+    if (rows.some(other => other !== r && other.name.trim().toLowerCase() === name.toLowerCase())) {
+      return 'Duplicate header name';
+    }
     if (!LLM_HEADER_NAME_RE.test(name)) return 'Letters, digits and - . _ only, up to 64 chars';
     if (value === 'set') return ''; // the redaction sentinel — the real value is on file
     if (value.length > LLM_HEADER_VALUE_MAX) return `Value must be ${LLM_HEADER_VALUE_MAX} chars or fewer`;
@@ -345,7 +348,7 @@ export function LlmSection({ data, form, setForm, busy, saveSettings, adminFetch
   const save = async () => {
     const activeProvider = form.llm.provider;
     const activeFallbackProvider = form.llm.fallback.provider;
-    await saveSettings({
+    const saved = await saveSettings({
       llm: {
         provider: activeProvider,
         model: form.llm.model,
@@ -396,6 +399,7 @@ export function LlmSection({ data, form, setForm, busy, saveSettings, adminFetch
         minTrackLengthSeconds: form.picker.minTrackLengthSeconds,
       },
     });
+    if (!saved) return;
     // Save API keys if typed — these go to secrets.env, not settings.json
     const primaryKeyVar = LLM_ENV_VARS[activeProvider];
     if (primaryKeyVar && primaryKeyInput.trim()) {

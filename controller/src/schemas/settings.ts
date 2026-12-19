@@ -505,6 +505,9 @@ export const SETTINGS_STATION_DEFAULT_NAME = 'SUB/WAVE';
 export const SETTINGS_STATION_NAME_MAX = 80;
 export const SETTINGS_STATION_DESCRIPTION_MAX = 200;
 export const SETTINGS_DJ_HOUSE_RULES_MAX = 2000;
+export const TTS_CORRECTIONS_LIMIT = 500;
+export const TTS_CORRECTION_FROM_MAX = 80;
+export const TTS_CORRECTION_TO_MAX = 160;
 
 // The player skin is stored as a slug and never checked against a registry:
 // the WEB side resolves it and falls back on unknowns, so an unrecognised value

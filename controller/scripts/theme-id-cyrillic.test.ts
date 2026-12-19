@@ -5,7 +5,7 @@
 // station/docs/controller-changes.md, «Находки авто-ревью 2026-10-17»).
 
 import assert from 'node:assert/strict';
-import { mkdtempSync, readdirSync } from 'node:fs';
+import { mkdtempSync, readdirSync, renameSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -13,7 +13,8 @@ import test from 'node:test';
 const stateRoot = mkdtempSync(path.join(tmpdir(), 'subwave-theme-id-'));
 process.env.STATE_DIR = stateRoot;
 
-const { slugifyThemeId, saveUserTheme } = await import('../src/themes.js');
+test.after(() => rmSync(stateRoot, { recursive: true, force: true }));
+const { slugifyThemeId, saveUserTheme, deleteUserTheme, loadUserThemes } = await import('../src/themes.js');
 
 const THEME_ID_RE = /^[a-z0-9][a-z0-9-]{0,31}$/;
 
@@ -46,4 +47,25 @@ test('two Cyrillic themes are saved as two files', async () => {
   await saveUserTheme({ ...theme, name: 'Утро' });
   const files = readdirSync(path.join(stateRoot, 'themes')).filter((f) => f.endsWith('.json'));
   assert.equal(files.length, 2, `expected two theme files, got ${files.join(', ')}`);
+});
+
+test('a name collision cannot overwrite a theme, explicit edits can', async () => {
+  const theme = { mode: 'dark', tokens: {}, name: 'My Theme' };
+  const writes = await Promise.allSettled([saveUserTheme(theme), saveUserTheme({ ...theme, name: 'My-Theme' })]);
+  assert.equal(writes.filter(w => w.status === 'fulfilled').length, 1);
+  const saved = await saveUserTheme({ ...theme, id: 'my-theme', name: 'New name' });
+  assert.equal(saved.find(t => t.id === 'my-theme')?.name, 'New name');
+});
+
+test('file-drop themes are updated and deleted by declared id', async () => {
+  const theme = { mode: 'dark', tokens: {}, name: 'File drop' };
+  await saveUserTheme(theme);
+  const dir = path.join(stateRoot, 'themes');
+  renameSync(path.join(dir, 'file-drop.json'), path.join(dir, 'odd.json'));
+  assert.ok((await loadUserThemes(true)).some(t => t.id === 'file-drop'));
+  await assert.rejects(saveUserTheme(theme), /already exists/);
+  await saveUserTheme({ ...theme, id: 'file-drop', name: 'Updated' });
+  assert.equal((await loadUserThemes(true)).filter(t => t.id === 'file-drop').length, 1);
+  await deleteUserTheme('file-drop');
+  assert.ok(!readdirSync(dir).includes('odd.json'));
 });

@@ -70,6 +70,7 @@ import {
   DJ_PROMPT_LIMIT,
   DJ_PROMPT_NAME_MAX,
   DJ_PROMPT_TEXT_MAX,
+  SETTINGS_DJ_HOUSE_RULES_MAX,
   PERSONA_LANGUAGE_MAX,
   PERSONA_LIMIT,
   PERSONA_NAME_MAX,
@@ -100,10 +101,7 @@ export const TAG_RE = PERSONA_TAG_RE;
 export const PROMPT_MAX = DJ_PROMPT_TEXT_MAX;
 export const PROMPT_PRESET_MAX = DJ_PROMPT_LIMIT;
 export const PROMPT_NAME_MAX = DJ_PROMPT_NAME_MAX;
-// Station house rules cap — lockstep with DJ_HOUSE_RULES_MAX (settings/vocab.ts).
-// Not yet on the mirror: djHouseRules converted as a scalar settings key, whose
-// schema owns the bound but does not export it as a named constant.
-export const HOUSE_RULES_MAX = 2000;
+export const HOUSE_RULES_MAX = SETTINGS_DJ_HOUSE_RULES_MAX;
 export const PERSONA_MAX = PERSONA_LIMIT;
 
 // 512×512 output target. The controller hard-caps the decoded image at 300 KB

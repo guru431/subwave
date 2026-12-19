@@ -19,8 +19,8 @@ export function LikesSection({ data, form, setForm, busy, saveSettings, fieldErr
 
   const maxTracks = lk.maxTracks.trim() ? Number(lk.maxTracks) : NaN;
   const windowDays = lk.windowDays.trim() ? Number(lk.windowDays) : NaN;
-  const validMaxTracks = Number.isFinite(maxTracks);
-  const validWindowDays = Number.isFinite(windowDays);
+  const validMaxTracks = Number.isInteger(maxTracks) && maxTracks >= 1 && maxTracks <= 25;
+  const validWindowDays = Number.isInteger(windowDays) && windowDays >= 0 && windowDays <= 365;
 
   const save = () => {
     if (!validMaxTracks || !validWindowDays) return;
@@ -163,8 +163,8 @@ export function LikesSection({ data, form, setForm, busy, saveSettings, fieldErr
         saveLabel="Save likes"
         errors={{
           ...fieldErrors,
-          ...(!validMaxTracks && { 'likes.maxTracks': 'Enter the number of tracks to include.' }),
-          ...(!validWindowDays && { 'likes.windowDays': 'Enter a time window in days.' }),
+          ...(!validMaxTracks && { 'likes.maxTracks': 'Enter a whole number from 1 to 25.' }),
+          ...(!validWindowDays && { 'likes.windowDays': 'Enter a whole number from 0 to 365.' }),
         }}
         ownedKeys={['likes']}
       />

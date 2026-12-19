@@ -61,6 +61,10 @@ import {
   SETTINGS_MP3_BITRATES,
   SETTINGS_OPUS_BITRATES,
   SETTINGS_SEARCH_PROVIDERS,
+  SETTINGS_DJ_HOUSE_RULES_MAX,
+  TTS_CORRECTIONS_LIMIT,
+  TTS_CORRECTION_FROM_MAX,
+  TTS_CORRECTION_TO_MAX,
 } from '../schemas/settings.js';
 
 export { normalizeGeminiSafety } from '../schemas/settings.js';
@@ -187,9 +191,7 @@ export function normalizeTtsSpeedMap(raw: unknown): Record<string, number> {
 // find->replace pairs applied to every booth-bound line before any engine sees
 // it. `from` is a literal phrase (regex-escaped at apply time); `to` '' drops
 // the phrase.
-export const TTS_CORRECTIONS_LIMIT = 500;
-const TTS_CORRECTION_FROM_MAX = 80;
-const TTS_CORRECTION_TO_MAX = 160;
+export { TTS_CORRECTIONS_LIMIT };
 
 // Lenient: never throws, drops malformed entries.
 export function normalizeTtsCorrections(raw: any): Array<{ from: string; to: string }> {
@@ -417,11 +419,14 @@ export function applyLlmLegPatch(target: Record<string, unknown>, patch: unknown
     const incoming = l.headers as Record<string, unknown>;
     const existing = (target.headers as Record<string, string> | undefined) ?? {};
     const next: Record<string, string> = {};
+    const names = new Set<string>();
     for (const rawName of Object.keys(incoming)) {
       const name = rawName.trim();
       if (!LLM_HEADER_NAME_RE.test(name)) {
         throw new Error(`${label}.headers has an invalid header name "${rawName}"`);
       }
+      if (names.has(name.toLowerCase())) throw new Error(`${label}.headers has a duplicate header "${name}"`);
+      names.add(name.toLowerCase());
       const raw = incoming[rawName];
       if (raw === 'set') {
         // Redacted on the way out: a row the operator did not retype must
@@ -504,7 +509,7 @@ export function normalizeLlmHeaders(raw: unknown): Record<string, string> {
   for (const rawName of Object.keys(raw as Record<string, unknown>)) {
     if (Object.keys(out).length >= LLM_HEADERS_MAX) break;
     const name = rawName.trim();
-    if (!LLM_HEADER_NAME_RE.test(name)) continue;
+    if (!LLM_HEADER_NAME_RE.test(name) || storedLlmHeader(out, name) !== undefined) continue;
     const v = String((raw as Record<string, unknown>)[rawName] ?? '').trim();
     if (!v || v.length > LLM_HEADER_VALUE_MAX || !LLM_HEADER_VALUE_RE.test(v)) continue;
     out[name] = v;
@@ -572,7 +577,7 @@ export function normalizeLlmProviderBaseUrls(
   // per-provider entry already covers that provider.
   const legacyUrl = typeof sl?.baseUrl === 'string' ? sl.baseUrl.trim().replace(/\/+$/, '') : '';
   const currentProvider = typeof sl?.provider === 'string' ? sl.provider : '';
-  if (legacyUrl && currentProvider && !out[currentProvider]) {
+  if (legacyUrl && providers.includes(currentProvider) && !out[currentProvider]) {
     out[currentProvider] = legacyUrl;
   }
   return out;
@@ -833,9 +838,8 @@ export const DJ_PROMPT_TEXT_MIN = DJ_PROMPT_TEXT_MIN_VALUE;
 export const DJ_PROMPT_TEXT_MAX = DJ_PROMPT_TEXT_MAX_VALUE;
 // djHouseRules cap. Appended to all three prompt paths, unlike the djPrompt
 // template which only the scripted-talk path renders (#1182, #1420). Empty =
-// off. Keep in lockstep with HOUSE_RULES_MAX in
-// web/components/admin/personas/constants.ts.
-export const DJ_HOUSE_RULES_MAX = 2000;
+// off.
+export const DJ_HOUSE_RULES_MAX = SETTINGS_DJ_HOUSE_RULES_MAX;
 
 // Playlist anchors: the union of the named Navidrome playlists becomes the
 // show's candidate pool. Never validated against the live server, so a dead id

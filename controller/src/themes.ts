@@ -14,6 +14,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 import { config } from './config.js';
+import { writeFileAtomic } from './util/atomic-file.js';
 import { THEME_TOKEN_KEYS, tokenType, isValidTokenValue } from './theme-tokens.js';
 
 // Re-exported so existing importers (e.g. the AI theme-fill prompt in
@@ -127,6 +128,12 @@ export async function loadUserThemes(force = false): Promise<Theme[]> {
   if (!force && userCache && Date.now() - userCache.loadedAt < USER_CACHE_TTL_MS) {
     return userCache.themes;
   }
+  const themes = (await readUserThemeFiles()).map(entry => entry.theme);
+  userCache = { themes, loadedAt: Date.now() };
+  return themes;
+}
+
+async function readUserThemeFiles() {
   const dir = userThemesDir();
   try {
     await fs.mkdir(dir, { recursive: true });
@@ -144,11 +151,10 @@ export async function loadUserThemes(force = false): Promise<Theme[]> {
   try {
     files = (await fs.readdir(dir)).filter(f => f.endsWith('.json')).sort();
   } catch {
-    userCache = { themes: [], loadedAt: Date.now() };
     return [];
   }
 
-  const themes: Theme[] = [];
+  const entries: { theme: Theme; file: string }[] = [];
   for (const file of files) {
     try {
       const raw = JSON.parse(await fs.readFile(join(dir, file), 'utf8'));
@@ -161,13 +167,18 @@ export async function loadUserThemes(force = false): Promise<Theme[]> {
       if (file !== expected) {
         console.warn(`[themes] user theme ${file} declares id "${parsed.id}" — filename mismatch`);
       }
-      themes.push(parsed);
+      entries.push({ theme: parsed, file: join(dir, file) });
     } catch (err) {
       console.warn(`[themes] skipping malformed ${file}: ${(err as Error).message}`);
     }
   }
-  userCache = { themes, loadedAt: Date.now() };
-  return themes;
+  return entries;
+}
+
+async function userThemeFile(id: string) {
+  const matches = (await readUserThemeFiles()).filter(entry => entry.theme.id === id);
+  if (matches.length > 1) throw new Error(`multiple theme files declare "${id}"`);
+  return matches[0]?.file;
 }
 
 export function clearUserThemeCache(): void {
@@ -218,7 +229,8 @@ export function slugifyThemeId(name: string): string {
 // (so the token security regex applies), refuses reserved built-in ids, then
 // refreshes the user cache and returns the full registry.
 export async function saveUserTheme(input: any): Promise<ThemeListItem[]> {
-  const id = (typeof input?.id === 'string' && input.id.trim())
+  const editing = typeof input?.id === 'string' && input.id.trim();
+  const id = editing
     ? slugifyThemeId(input.id)
     : slugifyThemeId(input?.name || '');
   const theme = ThemeSchema.parse({ ...input, id });
@@ -227,7 +239,20 @@ export async function saveUserTheme(input: any): Promise<ThemeListItem[]> {
   }
   const dir = userThemesDir();
   await fs.mkdir(dir, { recursive: true });
-  await fs.writeFile(join(dir, `${theme.id}.json`), JSON.stringify(theme, null, 2), 'utf8');
+  const existing = await userThemeFile(theme.id);
+  const data = JSON.stringify(theme, null, 2);
+  const collision = `theme "${theme.id}" already exists — edit it or pick another name`;
+  if (existing) {
+    if (!editing) throw new Error(collision);
+    await writeFileAtomic(existing, data);
+  } else {
+    try {
+      await fs.writeFile(join(dir, `${theme.id}.json`), data, { flag: 'wx' });
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'EEXIST') throw new Error(collision);
+      throw err;
+    }
+  }
   clearUserThemeCache();
   await loadUserThemes(true);
   return listThemesAnnotated();
@@ -245,7 +270,8 @@ export async function deleteUserTheme(id: string): Promise<ThemeListItem[]> {
   if (BUILTIN_IDS.has(clean)) {
     throw new Error(`"${clean}" is a built-in theme and can't be removed`);
   }
-  const file = join(userThemesDir(), `${clean}.json`);
+  const file = await userThemeFile(clean);
+  if (!file) throw new Error(`no custom theme "${clean}"`);
   try {
     await fs.unlink(file);
   } catch (err: any) {

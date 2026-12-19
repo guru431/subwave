@@ -31,6 +31,9 @@ import {
   SETTINGS_MOODS_LIMIT,
   SETTINGS_MOOD_NAME_MAX,
   SETTINGS_MOOD_PROMPT_MAX,
+  TTS_CORRECTIONS_LIMIT as CORRECTIONS_LIMIT,
+  TTS_CORRECTION_FROM_MAX as CORRECTION_FROM_MAX,
+  TTS_CORRECTION_TO_MAX as CORRECTION_TO_MAX,
 } from '@/lib/schemas.generated';
 import { VoicePreviewButton } from './tts/VoicePreviewButton';
 import { defaultEngineVoice } from './tts/defaultVoice';
@@ -112,11 +115,7 @@ const NONE = '__none__';
 
 const MOODS_LIMIT = SETTINGS_MOODS_LIMIT;
 
-// A LOCAL shape guard, not a mirror of a server rule: `tts` is one of the
-// settings-patch-registry keys that deliberately has no zod schema.
-const CORRECTION_FROM_MAX = 80;
-const CORRECTION_TO_MAX = 160;
-const CORRECTIONS_LIMIT = 500;
+// Drafts may have blank rows, filtered out before saving.
 const correctionsSchema = z
   .array(
     z.object({

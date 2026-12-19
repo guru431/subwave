@@ -129,6 +129,10 @@ test('the load path repairs or drops a bad stored map, never throws', async () =
   });
   assert.deepEqual(llm.headers, { 'x-good': 'kept', 'x-number': '7' });
 
+  const repaired = await coldLoad({ provider: 'unknown', headers: { 'X-Tag': 'a', 'x-tag': 'b' } });
+  assert.deepEqual(repaired.headers, { 'X-Tag': 'a' });
+  assert.equal(Object.hasOwn(repaired.providerBaseUrls, 'unknown'), false);
+
   // Not an object at all — a hand-edited settings.json must not wedge boot.
   assert.deepEqual((await coldLoad({ headers: 'nope' })).headers, {});
   assert.deepEqual((await coldLoad({ headers: ['a'] })).headers, {});
@@ -143,6 +147,7 @@ test('the save path refuses what the load path drops', async () => {
   await coldLoad({});
   const save = (headers: unknown) => settings.update({ llm: { headers } } as never);
 
+  await assert.rejects(save({ 'X-Tag': 'a', 'x-tag': 'b' }), /duplicate header/i);
   await assert.rejects(save('nope'), /llm\.headers must be an object map/);
   await assert.rejects(save({ 'bad header': 'v' }), /invalid header name/);
   await assert.rejects(save({ 'x-h': 'a\r\nInjected: 1' }), /printable ASCII on a single line/);
