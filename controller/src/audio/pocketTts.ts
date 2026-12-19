@@ -35,9 +35,8 @@ let worker: PocketTtsWorker | null = null;
 let bootingPromise: Promise<PocketTtsWorker> | null = null;
 // Local-spawn cloning capability (gated weights present); null until the worker
 // reports it in its ready message. The sidecar path uses `remoteCloning`. #238.
-let localCloning: boolean | null = null;
-
 export class PocketTtsWorker {
+  cloning: boolean | null = null;
   proc: ChildProcessWithoutNullStreams | null = null;
   ready = false;
   readyResolve: (() => void) | null = null;
@@ -115,8 +114,8 @@ export class PocketTtsWorker {
       if (!this.proc || !this.readyResolve) return;
       this.ready = true;
       if (typeof msg.voice_cloning === 'boolean') {
-        localCloning = msg.voice_cloning;
-        if (!localCloning) {
+        this.cloning = msg.voice_cloning;
+        if (!this.cloning) {
           console.warn(
             '[pocket-tts] voice cloning UNAVAILABLE — cloned .wav voices will fall '
               + 'back to a built-in. Set HF_TOKEN to enable cloning.',
@@ -306,5 +305,5 @@ export function isAvailable() {
 // UI can warn instead of letting a cloned voice silently revert (#238).
 export function cloningAvailable(): boolean | null {
   if (isRemoteEnabled()) return remoteCloning;
-  return localCloning;
+  return worker?.cloning ?? null;
 }

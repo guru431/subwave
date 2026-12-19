@@ -36,12 +36,13 @@ async function main() {
       Response.json({}, { status: 502 }),
       Response.json({}),
       Response.json({ icestats: { source: { listenurl: 'http://fixture.test/stream.mp3', listeners: 0 } } }),
+      Response.json({ icestats: { source: { listenurl: 'http://fixture.test/stream.mp3-archive' } } }),
       Response.json({ icestats: {} }),
       Response.json({ icestats: {} }, { status: 503 }),
     ];
     globalThis.fetch = async () => readings.shift()!;
     try {
-      for (const expected of [null, null, true, false, null]) {
+      for (const expected of [null, null, true, false, false, null]) {
         await probeListenerCount();
         assert.equal(getSourceOnline(), expected);
       }

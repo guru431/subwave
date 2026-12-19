@@ -822,7 +822,7 @@ def _cases():
     async def case_speak_503_on_dead_engine():
         server.ENABLED_ENGINES = ["chatterbox", "pocket-tts"]
         w = server.WORKERS["chatterbox"]
-        saved = (w.ready, w.cold, w.idle_unload_s)
+        saved = (w.ready, w.cold, w._loading, w.idle_unload_s)
         try:
             w.ready, w.cold, w._loading = False, False, False  # down
             try:
@@ -840,7 +840,7 @@ def _cases():
                     "to its rescue voice"
                 )
         finally:
-            w.ready, w.cold, w.idle_unload_s = saved
+            w.ready, w.cold, w._loading, w.idle_unload_s = saved
 
     test("/speak on an engine that won't load answers 503", lambda: run_async(case_speak_503_on_dead_engine()))
 
@@ -848,7 +848,8 @@ def _cases():
         saved_enabled = list(server.ENABLED_ENGINES)
         server.ENABLED_ENGINES = ["chatterbox"]
         cb = server.WORKERS["chatterbox"]
-        saved = (cb.ready, cb.cold)
+        saved = (cb.ready, cb.cold, cb._loading, cb._wake)
+        cb._wake = asyncio.Event()
         try:
             cb.ready, cb.cold = False, True
             body = await server.warm(server.WarmRequest(engine=""))
@@ -872,7 +873,7 @@ def _cases():
             except HTTPException as e:
                 assert e.status_code == 400, "a typo is still a 400, not a quiet no-op"
         finally:
-            cb.ready, cb.cold = saved
+            cb.ready, cb.cold, cb._loading, cb._wake = saved
             server.ENABLED_ENGINES = saved_enabled
 
     test("/warm arms cold engines, names disabled ones, rejects unknown ones", lambda: run_async(case_warm_endpoint()))

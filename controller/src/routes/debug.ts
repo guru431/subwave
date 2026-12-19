@@ -1,7 +1,7 @@
 // Admin-gated GET /debug — everything-at-a-glance for the debug UI.
 import express from 'express';
 import { readFile, readdir } from 'node:fs/promises';
-import { readFileSync } from 'node:fs';
+import { icecastMount } from '../util/icecast.js';
 import { config } from '../config.js';
 import * as dj from '../llm/dj.js';
 import * as llmProvider from '../llm/provider.js';
@@ -149,7 +149,7 @@ async function buildDebugSnapshot(req: express.Request): Promise<any> {
       configuredBitrate: number | null,
     ) => {
       const src = icecastSources.find((s: any) =>
-        String(s?.listenurl || '').includes(path),
+        icecastMount(s?.listenurl) === path,
       );
       const live = !!src;
       const liveBitrate = Number(src?.bitrate);
@@ -196,6 +196,7 @@ async function buildDebugSnapshot(req: express.Request): Promise<any> {
 
   // No state-dir listing here on purpose: it is browsed lazily, one directory
   // per expand, via GET /debug/state-tree below.
+  const ratioOnDisk = await readFile(LIQ_JINGLE_RATIO_PATH, 'utf8').then(text => text.trim(), () => null);
   out.llm = {
     generation: generationHealthSnapshot(),
     provider: llmProvider.providerName(),
@@ -217,17 +218,14 @@ async function buildDebugSnapshot(req: express.Request): Promise<any> {
     //
     // The ratio is reported TWICE — intended (from settings) and on-disk (the
     // verbatim bytes of the handoff file) — because they can disagree, and the
-    // disagreement IS the "why are there two of them" answer. The read is here
-    // rather than in the policy module so that module stays I/O-free; it is one
-    // small synchronous read on an admin-only route that already does several.
+    // disagreement IS the "why are there two of them" answer. The read stays outside
+    // the policy module so the policy remains independent of I/O.
     // An unreadable file reports `null`, never a guess: the file is absent on a
     // station that has never saved settings, and that is not the same claim as
     // the mixer having been handed the wrong value.
     jingleRotate: (() => {
       try {
-        let onDisk: string | null = null;
-        try { onDisk = readFileSync(LIQ_JINGLE_RATIO_PATH, 'utf8').trim(); } catch { onDisk = null; }
-        return jingleRotateStatus(settings.get(), queue.rotateJingleTracksSince(), onDisk);
+        return jingleRotateStatus(settings.get(), queue.rotateJingleTracksSince(), ratioOnDisk);
       } catch (err: any) { return { error: err.message }; }
     })(),
     // Programme-outro timing. Persona handoffs themselves are armed from the

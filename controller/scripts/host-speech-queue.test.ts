@@ -69,10 +69,10 @@ beforeEach(async () => {
   await seed();
 });
 
-after(async () => {
+after(() => {
   queue.senderBusy = false;
-  await new Promise(resolve => setTimeout(resolve, 600));
-  rmSync(root, { recursive: true, force: true });
+  // Let pending session and queue writes drain before removing the fixture.
+  process.once('exit', () => rmSync(root, { recursive: true, force: true }));
 });
 
 function item(stamp = session.captureHostSpeech()) {

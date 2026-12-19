@@ -4182,7 +4182,7 @@ export class Queue {
 
     const idx = this.upcoming.indexOf(item);
     if (idx !== -1) this.upcoming.splice(idx, 1);
-    this.log('scheduler', `operator removed from queue: ${item.track.title} — ${item.track.artist}`);
+    this.log('scheduler', `operator removed from queue: ${item.track?.title || trackId || 'unknown track'} — ${item.track?.artist || ''}`);
     this.persist();
     return { ok: true };
   }
@@ -4296,7 +4296,9 @@ export class Queue {
       const bedSeconds = Number(item.bedDelaySec) || 0;
       const startsAt = elapsed == null ? null : now + (elapsed + pauseSeconds + bedSeconds) * 1000;
       const endsAt = startsAt == null || duration == null ? null : startsAt + duration * 1000;
-      elapsed = endsAt == null ? null : (endsAt - now) / 1000;
+      // Like hiddenDelayBeforeItemAirs, carry only committed delays into later rows.
+      elapsed = elapsed == null || duration == null ? null
+        : elapsed + duration + (item.sent ? pauseSeconds + bedSeconds : 0);
       return {
         position: index + 1,
         title: item.track.title,

@@ -5,7 +5,11 @@ import assert from 'node:assert/strict';
 import {
   sleeveNotesFor, contextSleeveNotesFor, releaseYearMentionEligible, selectSleeveNotes, stationHistoryNoteFor,
 } from '../src/llm/internal/prompts/sleeve-notes.js';
-import { linkPrompt } from '../src/llm/internal/prompts/scripts.js';
+import { fuzzyAirTime, linkPrompt } from '../src/llm/internal/prompts/scripts.js';
+
+assert.equal(fuzzyAirTime({ hhmm: '00:00' }), 'midnight');
+assert.equal(fuzzyAirTime({ hhmm: '12:00' }), 'noon');
+assert.equal(fuzzyAirTime({ hhmm: '03:01' }), 'just after 3am');
 
 const track = (over: Record<string, unknown> = {}) => ({
   title: 'After Laughter (Comes Tears)', artist: 'Wendy Rene',

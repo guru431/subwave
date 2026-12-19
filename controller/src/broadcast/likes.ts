@@ -54,6 +54,7 @@ let secret = '';
 let loaded = false;
 let loadPromise: Promise<void> | null = null;
 let flushTimer: NodeJS.Timeout | null = null;
+let flushDelayMs = FLUSH_DELAY_MS;
 
 function slimTrack(t: any): LikedTrack {
   const out: LikedTrack = { id: String(t.id), title: String(t.title || 'unknown') };
@@ -77,25 +78,28 @@ function scheduleFlush() {
   if (flushTimer) return;
   flushTimer = setTimeout(() => {
     flushTimer = null;
-    flush().catch(() => {});
-  }, FLUSH_DELAY_MS);
+    void flush();
+  }, flushDelayMs);
   flushTimer.unref?.();
 }
 
 // Persist now, surfacing a write failure. The debounced flush() below
-// deliberately swallows one and retries on the next tick, which is right for a
+// backs off after a failure, which is right for a
 // like arriving and wrong for a caller that is about to destroy the only record
 // of what still needs writing — music/id-rotation.ts consumes the rotation
 // manifest the moment its remap returns.
 async function flushStrict(): Promise<void> {
   await writeStore(JSON.stringify({ secret, likes: records }, null, 2));
+  flushDelayMs = FLUSH_DELAY_MS;
 }
 
 async function flush(): Promise<void> {
   try {
     await flushStrict();
-  } catch {
-    scheduleFlush(); // retry on the next tick
+  } catch (error) {
+    if (flushDelayMs === FLUSH_DELAY_MS) console.error('[likes] save failed, retrying:', error);
+    flushDelayMs = Math.min(60_000, flushDelayMs * 2);
+    scheduleFlush();
   }
 }
 

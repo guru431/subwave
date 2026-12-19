@@ -324,6 +324,7 @@ export function fuzzyAirTime(clock: any): string | null {
     return `${h12}${normalized < 12 ? 'am' : 'pm'}`;
   };
 
+  if (minute === 0) return hourLabel(hour);
   if (minute <= 20) return `just after ${hourLabel(hour)}`;
   if (minute < 40) return `around half past ${hourLabel(hour, false)}`;
   return `approaching ${hourLabel(hour + 1)}`;

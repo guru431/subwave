@@ -344,6 +344,9 @@ test('an unsent item ahead contributes no bed, because it has none yet', async (
   queue.upcoming[0].sent = false;
   queue.upcoming[0].bedDelaySec = 24;
   assert.equal(queue.airForecastSec(request), bare);
+  const timeline = queue.upcomingTimeline();
+  assert.equal(timeline.rows[1].startsAt, Date.now() + bare * 1000);
+  assert.equal(timeline.rows[0].bedSeconds, 24, 'the item still sees its own delay');
 });
 
 test('the forecast is null when the clock is unknowable', async () => {
@@ -351,4 +354,13 @@ test('the forecast is null when the clock is unknowable', async () => {
   queue.current = null;
   await queue.push({ track: { id: 'req', title: 'Req', duration: 200 }, requestedBy: 'alice' });
   assert.equal(queue.airForecastSec(queue.upcoming[0]), null);
+});
+
+test('removing an incomplete unsent row still completes and persists', async () => {
+  reset();
+  await blockPush(1, 'partial', 1);
+  const item = queue.upcoming[0];
+  item.track = null as never;
+  assert.deepEqual(await queue.removeUpcomingItem(item), { ok: true });
+  assert.equal(queue.upcoming.length, 0);
 });

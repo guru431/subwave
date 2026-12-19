@@ -488,7 +488,7 @@ async function pickViaAgent(queue, ctx, { wantLink, audioWaypoint = null, pickAn
   // an agent tool loop can spend enough of the runway to make the cycle-level
   // estimate stale before this separate model call even begins.
   const clockAllowed = speakClockAllowed();
-  const linkAirAt = clockAllowed ? linkClockAt(showAt, Date.now()) : null;
+  const linkAirAt = linkClockAt(showAt, Date.now());
   let rawLink = '';
   let linkPersona: ReturnType<typeof session.onAirPersona> = null;
   let linkHostSpeech: ReturnType<typeof session.captureHostSpeech> = null;
@@ -496,7 +496,7 @@ async function pickViaAgent(queue, ctx, { wantLink, audioWaypoint = null, pickAn
     try {
       const generated = await generatePickLink({
         previous: pickAnchor, current: song, context: speechClockContext(ctx, linkAirAt),
-        clockIsAirTime: !!linkAirAt,
+        clockIsAirTime: !!linkAirAt && clockAllowed,
         recap: queue.getDjRecap(), recentTracks: queue.getRecentTracks(),
         recentOpeners: queue.getRecentOpeners(),
         lastLink: queue.getLastLinkText(),

@@ -12,7 +12,7 @@ export async function queueHandoffStatus(now = Date.now()) {
     ),
     readFile(config.liquidsoap.queueReadFile, 'utf8').then(text => {
       const readAt: unknown = JSON.parse(text)?.readAt;
-      return typeof readAt === 'number' && readAt > 0 && readAt <= 8.64e12
+      return typeof readAt === 'number' && readAt > 0 && readAt < 253402300800 // seconds before year 10000
         ? new Date(readAt * 1000).toISOString()
         : null;
     }).catch(() => null),

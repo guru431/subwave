@@ -81,6 +81,12 @@ for (const snapshotSent of [false, true]) {
   });
 }
 
+test('a millisecond timestamp is not a valid mixer read in seconds', async () => {
+  writeFileSync(files.queueReadFile, JSON.stringify({ readAt: now }));
+  assert.equal((await queueHandoffStatus(now)).lastReadAt, null);
+});
+
+
 test('a paused mixer leaves the first handoff intact and the diagnostic advances when polling resumes', { timeout: 5000 }, async () => {
   const mixer = new MixerFixture(files);
   rmSync(files.queueReadFile, { force: true });

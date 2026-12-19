@@ -1011,7 +1011,7 @@ router.post(
 
       const blockId = randomUUID();
       const skipped = [...plan.skipped];
-      let queued = 0;
+      const accepted: typeof plan.tracks = [];
       let queuePosition: number | null = null;
       for (const track of plan.tracks) {
         // The blocklist verdict is re-read at the push, not carried from the
@@ -1023,7 +1023,7 @@ router.post(
           requestedBy: 'studio',
           operator: true,
           allowDuplicate: true,
-          block: { id: blockId, label, index: queued + 1, size: plan.tracks.length },
+          block: { id: blockId, label, index: accepted.length + 1, size: plan.tracks.length },
         });
         if (pos === -2) {
           skipped.push({
@@ -1034,10 +1034,11 @@ router.post(
           });
           continue;
         }
-        queued++;
+        accepted.push(track);
         if (queuePosition == null) queuePosition = pos;
       }
 
+      const queued = accepted.length;
       if (!queued) {
         return res.status(409).json({
           error: `every track on "${label}" was refused by the never-play blocklist`,
@@ -1071,7 +1072,7 @@ router.post(
       // duration — the same two rules resolveBoundaryCut follows.
       let runsPastShowChange: { at: string; show: string | null; bySec: number } | null = null;
       const head = queue.upcoming.find(i => i.block?.id === blockId);
-      const totalSec = blockPlayableSec(plan.tracks, (song) => silenceTrim.playableSpanSec(song));
+      const totalSec = blockPlayableSec(accepted, (song) => silenceTrim.playableSpanSec(song));
       const startsInSec = head ? queue.airForecastSec(head) : null;
       if (totalSec != null && startsInSec != null) {
         const startMs = Date.now() + Math.max(0, startsInSec) * 1000;

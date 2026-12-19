@@ -111,3 +111,29 @@ test('a wholly blocked album says so instead of "no tracks in the library"', asy
   assert.equal(body.skipped.length, 2);
   assert.equal(queue.upcoming.length, 0);
 });
+
+test('a late refusal does not extend the show overrun forecast', async t => {
+  const now = Date.parse('2026-01-01T10:00:00Z');
+  t.mock.timers.enable({ apis: ['Date'], now });
+  const settings = await import('../src/settings.js');
+  await settings.load();
+  const boundary = now + 300_000;
+  await settings.update({
+    timezone: 'UTC',
+    shows: [{ id: 'day', name: 'Day', topic: 'music', personaId: settings.get().personas[0].id }],
+    schedule: Object.fromEntries(Array.from({ length: 7 }, (_, day) => [day, Array(24).fill('day')])),
+    scheduleOverride: { showId: null, startedAt: boundary, expiresAt: boundary + 3_600_000 },
+  });
+  const pressAlbum = () => {
+    queue.upcoming = [];
+    return press({ kind: 'album', id: 'alb-part' });
+  };
+  t.mock.method(queue, 'airForecastSec', () => 0);
+  assert.equal((await pressAlbum()).body.runsPastShowChange.bySec, 100);
+  const push = queue.push.bind(queue);
+  t.mock.method(queue, 'push', (item: Parameters<typeof push>[0]) =>
+    item.track.id === 's3' ? Promise.resolve(-2) : push(item));
+  const result = await pressAlbum();
+  assert.equal(result.body.queued, 1);
+  assert.equal(result.body.runsPastShowChange, null);
+});

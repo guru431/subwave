@@ -585,12 +585,13 @@ export async function agenticTick(ctx) {
     // stay silent and expressing it wrong, and the listener-facing outcome is
     // the same, so report it as silence with a parse note. Real failures
     // (network, model not loaded, retries exhausted) still log as errors.
+    const message = String(err?.message || err || 'unknown error');
     if (isBareNullSilent(err)) {
       queue.log('scheduler', `Segment agent stayed silent — model emitted bare null (treating as intended silence)`);
     } else if (isSilentFailure(err)) {
-      queue.log('scheduler', `Segment agent stayed silent — output not parseable (${err.message.slice(0, 80)})`);
+      queue.log('scheduler', `Segment agent stayed silent — output not parseable (${message.slice(0, 80)})`);
     } else {
-      queue.log('error', `Segment agent failed: ${err.message}`);
+      queue.log('error', `Segment agent failed: ${message}`);
       // Fork: a real failure (provider down, a co-hosted exchange that failed
       // to render) spends the floor like a failed delivery above; silence
       // doesn't, so the director keeps its every-tick re-ask for that.

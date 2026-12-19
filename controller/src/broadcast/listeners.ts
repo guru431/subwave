@@ -15,6 +15,7 @@ import { appendFile, open, readFile, stat } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { config } from '../config.js';
+import { icecastMount } from '../util/icecast.js';
 import * as settings from '../settings.js';
 import { fetchWithTimeout } from '../util/fetch-timeout.js';
 
@@ -129,7 +130,7 @@ async function pollCount(persistHistory: boolean) {
     // Only our two broadcast mounts count. Anything else (e.g. an /admin
     // source) is ignored so stray test mounts don't inflate the numbers.
     const broadcastSources = sources.filter((s: any) =>
-      BROADCAST_MOUNTS.some(m => String(s?.listenurl || '').includes(m))
+      BROADCAST_MOUNTS.includes(icecastMount(s?.listenurl))
     );
     online = broadcastSources.length > 0;
     rawCount = broadcastSources.reduce(
@@ -138,7 +139,7 @@ async function pollCount(persistHistory: boolean) {
     // source Icecast listed first — Opus is a different encode and would
     // misreport the figures listeners actually receive.
     const primarySource =
-      broadcastSources.find((s: any) => String(s?.listenurl || '').includes('/stream.mp3')) ??
+      broadcastSources.find((s: any) => icecastMount(s?.listenurl) === '/stream.mp3') ??
       broadcastSources[0];
     const firstBitrate = Number(primarySource?.bitrate);
     bitrate = Number.isFinite(firstBitrate) ? firstBitrate : null;
@@ -291,7 +292,9 @@ async function readTail(path: string, maxBytes: number): Promise<string> {
     const { bytesRead } = await fh.read(buf, 0, len, size - len);
     const text = buf.toString('utf8', 0, bytesRead);
     // Started mid-file: the first line is a fragment.
-    return len < size ? text.slice(text.indexOf('\n') + 1) : text;
+    if (len === size) return text;
+    const newline = text.indexOf('\n');
+    return newline < 0 ? '' : text.slice(newline + 1);
   } finally {
     await fh.close();
   }

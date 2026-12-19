@@ -1,5 +1,7 @@
 // Pure projection of Icecast status-json for the admin Debug card.
 // Keep the normalized sources for the per-mount table in the same snapshot.
+import { icecastMount } from '../util/icecast.js';
+
 export type IcecastSource = Record<string, unknown>;
 
 export interface IcecastStats {
@@ -11,7 +13,7 @@ export function icecastDebugSnapshot(ic: IcecastStats) {
   const sources = Array.isArray(ic.source) ? ic.source : ic.source ? [ic.source] : [];
   // Metadata follows MP3, with a first-source fallback when it is absent.
   // Encoder connection order must not decide the advertised bitrate/title.
-  const primary = sources.find(s => String(s?.listenurl || '').includes('/stream.mp3'))
+  const primary = sources.find(s => icecastMount(s?.listenurl) === '/stream.mp3')
     ?? sources[0];
   // Raw sockets across ALL connected mounts, deliberately separate from the
   // deduped/gated listener monitor. This card diagnoses what Icecast reports.

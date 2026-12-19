@@ -192,7 +192,7 @@ function mapWeatherCode(code: number) {
 // Operator-editable weather → mood map (settings.weatherMoods). '' (no steer)
 // normalises to null so the dominantMood chain (festival > weather > time)
 // falls through to the time mood, exactly as the old hardcoded default did.
-function weatherToMood(condition) {
+function weatherToMood(condition: ReturnType<typeof mapWeatherCode>) {
   return weatherMoodFor(condition) || null;
 }
 

@@ -68,3 +68,12 @@ test('raw totals and active mounts include optional codecs and unfamiliar connec
   assert.deepEqual(icecastDebugSnapshot({ source: mp3 }).status.activeMounts, [mp3.listenurl],
     'a disconnected encoder is absent from the next snapshot');
 });
+
+test('derived mount names and query strings do not identify MP3', () => {
+  const sources = [
+    { ...flac, listenurl: '/stream.mp3-archive' },
+    { ...flac, listenurl: 'http://icecast/other?next=/stream.mp3' },
+    { ...mp3, listenurl: '/stream.mp3?live=1' },
+  ];
+  assert.equal(icecastDebugSnapshot({ source: sources }).status.title, mp3.title);
+});
