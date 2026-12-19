@@ -7,6 +7,11 @@ import { AUDIO_EMBEDDING_DIM, requireDb } from './handle.js';
 // `adoptStoredDim`, else `embeddingDim`) — the live schema dim.
 export async function migrate(embeddingDim: number, reseed = false, adoptStoredDim = false): Promise<number> {
   const d = requireDb();
+  // Serialize the version read with every DDL step, including legacy upgrades.
+  return d.transaction(() => migrateLocked(d, embeddingDim, reseed, adoptStoredDim)).immediate();
+}
+
+function migrateLocked(d: Database.Database, embeddingDim: number, reseed: boolean, adoptStoredDim: boolean): number {
   let userVersion = (d.pragma('user_version', { simple: true }) as number) || 0;
 
   // Fork (radio): the v1.8 fork stamped `tracks.path` as migration 21, and
@@ -216,7 +221,6 @@ export async function migrate(embeddingDim: number, reseed = false, adoptStoredD
     // `genre` becomes a generated column over genres[0]. ALTER can't replace a
     // physical column with a generated one, hence the table rebuild.
     runDdl(d, `
-      BEGIN;
       ALTER TABLE tracks RENAME TO tracks_v15;
       CREATE TABLE tracks (
         id              TEXT PRIMARY KEY,
@@ -288,7 +292,6 @@ export async function migrate(embeddingDim: number, reseed = false, adoptStoredD
       CREATE INDEX IF NOT EXISTS idx_tracks_genre  ON tracks(genre);
       CREATE INDEX IF NOT EXISTS idx_tracks_tagged ON tracks(tagger_version, prompt_hash, model);
       CREATE INDEX IF NOT EXISTS idx_tracks_analysis ON tracks(analysis_version);
-      COMMIT;
     `);
     d.pragma('user_version = 16');
   }
@@ -410,46 +413,41 @@ export async function migrate(embeddingDim: number, reseed = false, adoptStoredD
   }
 
   if (userVersion < 27) {
-    // Lock before rechecking: another opener may have completed the backfill
-    // while this connection waited. Never publish a partially built pool.
-    d.transaction(() => {
-      if ((d.pragma('user_version', { simple: true }) as number) >= 27) return;
-      const started = performance.now();
-      console.log('[library-db] building mood membership and energy indexes');
-      const labels = (source: string) =>
-        `SELECT value FROM json_each(CASE WHEN json_valid(${source}) THEN ${source} ELSE '[]' END) WHERE type = 'text'`;
-      const membership = (id: string, editorial: string, audio: string) =>
-        `INSERT OR IGNORE INTO track_moods(track_id, mood)
-         SELECT ${id}, value FROM (${labels(editorial)} UNION ${labels(audio)});`;
-      runDdl(d, `
-        CREATE INDEX idx_tracks_energy ON tracks(energy);
-        CREATE TABLE track_moods (
-          track_id TEXT NOT NULL,
-          mood TEXT NOT NULL,
-          PRIMARY KEY(track_id, mood)
-        );
-        CREATE INDEX idx_track_moods_mood ON track_moods(mood, track_id);
-        CREATE TRIGGER tracks_moods_insert AFTER INSERT ON tracks BEGIN
-          ${membership('NEW.id', 'NEW.moods', 'NEW.audio_moods')}
-        END;
-        CREATE TRIGGER tracks_moods_update AFTER UPDATE OF id, moods, audio_moods ON tracks
-        WHEN OLD.id IS NOT NEW.id OR OLD.moods IS NOT NEW.moods OR OLD.audio_moods IS NOT NEW.audio_moods
-        BEGIN
-          DELETE FROM track_moods WHERE track_id = OLD.id OR track_id = NEW.id;
-          ${membership('NEW.id', 'NEW.moods', 'NEW.audio_moods')}
-        END;
-        CREATE TRIGGER tracks_moods_delete AFTER DELETE ON tracks BEGIN
-          DELETE FROM track_moods WHERE track_id = OLD.id;
-        END;
-        INSERT OR IGNORE INTO track_moods(track_id, mood)
-          SELECT t.id, j.value FROM tracks t,
-            json_each(json_array(t.moods, t.audio_moods)) sources,
-            json_each(CASE WHEN json_valid(sources.value) THEN sources.value ELSE '[]' END) j
-          WHERE j.type = 'text';
-      `);
-      d.pragma('user_version = 27');
-      console.log(`[library-db] mood/energy indexes built in ${Math.round(performance.now() - started)}ms`);
-    }).immediate();
+    const started = performance.now();
+    console.log('[library-db] building mood membership and energy indexes');
+    const labels = (source: string) =>
+      `SELECT value FROM json_each(CASE WHEN json_valid(${source}) THEN ${source} ELSE '[]' END) WHERE type = 'text'`;
+    const membership = (id: string, editorial: string, audio: string) =>
+      `INSERT OR IGNORE INTO track_moods(track_id, mood)
+       SELECT ${id}, value FROM (${labels(editorial)} UNION ${labels(audio)});`;
+    runDdl(d, `
+      CREATE INDEX idx_tracks_energy ON tracks(energy);
+      CREATE TABLE track_moods (
+        track_id TEXT NOT NULL,
+        mood TEXT NOT NULL,
+        PRIMARY KEY(track_id, mood)
+      );
+      CREATE INDEX idx_track_moods_mood ON track_moods(mood, track_id);
+      CREATE TRIGGER tracks_moods_insert AFTER INSERT ON tracks BEGIN
+        ${membership('NEW.id', 'NEW.moods', 'NEW.audio_moods')}
+      END;
+      CREATE TRIGGER tracks_moods_update AFTER UPDATE OF id, moods, audio_moods ON tracks
+      WHEN OLD.id IS NOT NEW.id OR OLD.moods IS NOT NEW.moods OR OLD.audio_moods IS NOT NEW.audio_moods
+      BEGIN
+        DELETE FROM track_moods WHERE track_id = OLD.id OR track_id = NEW.id;
+        ${membership('NEW.id', 'NEW.moods', 'NEW.audio_moods')}
+      END;
+      CREATE TRIGGER tracks_moods_delete AFTER DELETE ON tracks BEGIN
+        DELETE FROM track_moods WHERE track_id = OLD.id;
+      END;
+      INSERT OR IGNORE INTO track_moods(track_id, mood)
+        SELECT t.id, j.value FROM tracks t,
+          json_each(json_array(t.moods, t.audio_moods)) sources,
+          json_each(CASE WHEN json_valid(sources.value) THEN sources.value ELSE '[]' END) j
+        WHERE j.type = 'text';
+    `);
+    d.pragma('user_version = 27');
+    console.log(`[library-db] mood/energy indexes built in ${Math.round(performance.now() - started)}ms`);
   }
 
   // Fork (radio): absolute track path for the Blocked tab's Folder rules and

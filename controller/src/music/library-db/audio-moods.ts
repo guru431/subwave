@@ -1,7 +1,7 @@
 // Zero-shot audio moods: labels from scoring CLAP audio vectors against the
 // mood vocabulary's prompts, plus the vocab hash that decides a re-score.
 
-import { AUDIO_EMBEDDING_DIM, requireDb } from './handle.js';
+import { AUDIO_EMBEDDING_DIM, SQL_VOCAL_RANGES, requireDb } from './handle.js';
 // Every backfill scope must keep this exclusion, or an unanalysable file is
 // re-attempted forever (#1300).
 import { analysisFailureExclusion } from './tracks.js';
@@ -185,7 +185,7 @@ export function setAudioMoodVocabHash(hash: string): void {
 // Coverage meter, inverse of needsVocalIds (#646); a stored "[]" counts as done.
 export function vocalAnalyzedCount(): number {
   return (requireDb().prepare(
-    'SELECT COUNT(*) AS n FROM tracks WHERE vocal_ranges_json IS NOT NULL',
+    `SELECT COUNT(*) AS n FROM tracks WHERE ${SQL_VOCAL_RANGES} IS NOT NULL`,
   ).get() as { n: number }).n;
 }
 
@@ -208,9 +208,9 @@ export function unanalysedAudioIds(limit?: number): string[] {
 // analyzer.tailVocalAvailable(), or a stale sidecar re-analyses these forever.
 export function needsVocalIds(limit?: number, includeTailMissing = false): string[] {
   const missing = includeTailMissing
-    ? `(vocal_ranges_json IS NULL
+    ? `(${SQL_VOCAL_RANGES} IS NULL
        OR (outro_json IS NOT NULL AND outro_json NOT LIKE '%"vocalRanges"%'))`
-    : `vocal_ranges_json IS NULL`;
+    : `${SQL_VOCAL_RANGES} IS NULL`;
   const where = `${missing} AND ${analysisFailureExclusion()}`;
   const q =
     `SELECT id FROM tracks WHERE ${where} ORDER BY id` +

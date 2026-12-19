@@ -159,6 +159,8 @@ export function convertToMultiStation(
       renameFn(join(root, entry), join(dest, entry));
       moved.push(entry);
     }
+    writeCard(dest, currentName);
+    writeActivePointer(root, id);
   } catch (err) {
     // Best-effort move-back. If any move-back itself fails, leave dest in place
     // so the entries stay recoverable under stations/main.
@@ -174,6 +176,7 @@ export function convertToMultiStation(
     if (!moveBackFailed) {
       rmSync(dest, { recursive: true, force: true });
       try {
+        rmSync(join(stationsDir(root), 'active.json.tmp'), { force: true });
         if (readdirSync(stationsDir(root)).length === 0) {
           rmSync(stationsDir(root), { recursive: true, force: true });
         }
@@ -186,8 +189,6 @@ export function convertToMultiStation(
       : '— state root restored';
     throw new Error(`conversion failed (${(err as Error).message}) ${stateMsg}`);
   }
-  writeCard(dest, currentName);
-  writeActivePointer(root, id);
   return id;
 }
 

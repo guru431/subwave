@@ -25,3 +25,19 @@ test('unavailable playlist previews keep recipes and a confirmed deletion can pr
   await syncAll();
   assert.equal(recipes.get('mix'), undefined);
 });
+
+test('overwriting playlist songs preserves the owner’s sharing choice', async t => {
+  const subsonic = await import('../src/music/subsonic.js');
+  const original = globalThis.fetch;
+  t.after(() => { globalThis.fetch = original; });
+  const visibility: string[] = [];
+  globalThis.fetch = async input => {
+    const params = new URL(String(input)).searchParams;
+    if (params.has('public')) visibility.push(params.get('public')!);
+    return Response.json({ 'subsonic-response': { status: 'ok', playlist: { id: 'mix' } } });
+  };
+  await subsonic.createPlaylist('Mix', ['song'], { playlistId: 'mix' });
+  assert.deepEqual(visibility, []);
+  await subsonic.createPlaylist('New', ['song']);
+  assert.deepEqual(visibility, ['true']);
+});

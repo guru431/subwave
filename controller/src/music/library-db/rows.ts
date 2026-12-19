@@ -49,7 +49,7 @@ export function rowToTrack(row: TrackRow): TrackRecord {
     loudnessLufs: row.loudness_lufs ?? null,
     peakDb: row.peak_db ?? null,
     structure: row.structure_json ? safeParseSections(row.structure_json) : null,
-    // [] means analysed instrumental; only a SQL NULL (not computed) maps to null.
+    // Only an explicitly empty array means analysed instrumental.
     vocalRanges: row.vocal_ranges_json != null ? parseSpans(row.vocal_ranges_json) : null,
     pace: row.pace_json ? parsePaceSpans(row.pace_json) : null,
     beats: row.beats_json ? parseMsArray(row.beats_json) : null,
@@ -83,10 +83,12 @@ export function parseOutroJson(s: string): TrackOutro | null {
     if (Array.isArray(v?.vocalRanges)) {
       vocalRanges = [];
       for (const r of v.vocalRanges as Record<string, unknown>[]) {
-        const s = Number(r?.startMs);
-        const e = Number(r?.endMs);
-        if (Number.isFinite(s) && Number.isFinite(e) && e > s) vocalRanges.push({ startMs: s, endMs: e });
+        if (r?.startMs == null || r?.endMs == null) continue;
+        const s = Number(r.startMs);
+        const e = Number(r.endMs);
+        if (Number.isFinite(s) && Number.isFinite(e) && s >= 0 && e > s) vocalRanges.push({ startMs: s, endMs: e });
       }
+      if (v.vocalRanges.length && !vocalRanges.length) vocalRanges = null;
     }
     return {
       startMs: Math.round(startMs),
@@ -155,29 +157,30 @@ export function parsePaceSpans(s: string): TrackPaceSpan[] | null {
 }
 
 // Parse a JSON span column into clean TrackSection[] (possibly empty). Drops
-// malformed/zero-length spans; returns [] on any parse error.
-function parseSpans(s: string): TrackSection[] {
+// malformed spans. Corrupt input cannot establish an instrumental track.
+function parseSpans(s: string): TrackSection[] | null {
   try {
     const v = JSON.parse(s);
-    if (!Array.isArray(v)) return [];
+    if (!Array.isArray(v)) return null;
     const out: TrackSection[] = [];
     for (const x of v as Record<string, unknown>[]) {
-      const startMs = Number(x?.startMs);
+      if (x?.startMs == null || x?.endMs == null) continue;
+      const startMs = Number(x.startMs);
       const endMs = Number(x?.endMs);
-      if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) continue;
+      if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || startMs < 0 || endMs <= startMs) continue;
       const kind = typeof x?.kind === 'string' ? x.kind : undefined;
       out.push(kind ? { startMs, endMs, kind } : { startMs, endMs });
     }
-    return out;
+    return out.length || !v.length ? out : null;
   } catch {
-    return [];
+    return null;
   }
 }
 
 // structure_json: empty collapses to null ("no structure"), unlike vocal ranges.
 function safeParseSections(s: string): TrackSection[] | null {
   const out = parseSpans(s);
-  return out.length ? out : null;
+  return out?.length ? out : null;
 }
 
 export function safeParseArray(s: string): string[] {

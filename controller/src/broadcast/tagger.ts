@@ -369,6 +369,7 @@ function spawnChild(
       startedAt,
       finishedAt: new Date().toISOString(),
     };
+    queue.log('scheduler', `${label} finished (${signal ? `signal ${signal}` : `exit ${code}`})`);
     if (opts.skipCatalogueFollowups) return;
     // The run just walked the catalogue, and nothing else recounts unattended
     // (#1570), so this is the one moment the total can refresh unasked.
@@ -410,7 +411,6 @@ function spawnChild(
       .catch(() => {
         if (opts.automaticIdRotation && outcome === 'ok') idRotationRecovery.automaticReconcileFailed();
       });
-    queue.log('scheduler', `${label} finished (${signal ? `signal ${signal}` : `exit ${code}`})`);
   });
   queue.log('scheduler', `${label} started${detail ? ` (${detail})` : ''}`);
 }

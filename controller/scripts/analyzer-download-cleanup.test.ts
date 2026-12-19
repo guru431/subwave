@@ -2,12 +2,6 @@
 // must KEEP it on every path that returns one, including the deliberate
 // cap-hit truncation the outro analysis depends on.
 //
-// Every failing case here SEEDS the destination first, so the assertion is
-// "the cleanup ran", not the weaker "no file happened to be created" — that
-// distinction is what makes the two guards ABOVE the pipeline (a non-200, an
-// honest error envelope caught on the content type) worth pinning alongside
-// the three throws that do write a file.
-//
 // Loopback HTTP only, no external network: the same shape as
 // analyzer-path-fallback.test.ts — stand a server up, point NAVIDROME_URL at
 // it, then dynamically import analyzer.js so its module-level ANALYZE_TMP_DIR
@@ -16,9 +10,9 @@
 
 import assert from 'node:assert/strict';
 import { createServer, type ServerResponse } from 'node:http';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync, statSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join, normalize } from 'node:path';
 import test, { after, before } from 'node:test';
 
 // One behaviour per song id, so each test names the failure it is pinning.
@@ -58,13 +52,12 @@ function respond(mode: Mode, res: ServerResponse): void {
       res.end(ERROR_BODY);
       return;
     // Honest error envelope — rejected by the content-type guard, before any
-    // file is created. Seeded anyway, so this pins that the cleanup is blanket.
+    // file is created.
     case 'json-header':
       res.writeHead(200, { 'Content-Type': 'application/json', 'Content-Length': String(Buffer.byteLength(ERROR_BODY)) });
       res.end(ERROR_BODY);
       return;
-    // The other pre-pipeline throw: `!res.ok`. Also creates no file, also
-    // seeded, for the same reason.
+    // The other pre-pipeline throw: `!res.ok`.
     case 'server-error':
       res.writeHead(500, { 'Content-Type': 'text/plain' });
       res.end('navidrome exploded');
@@ -112,18 +105,9 @@ const server = createServer((req, res) => {
 let analyzer: typeof import('../src/music/analyzer.js');
 let tmpDir: string;
 
-// The path downloadCapped stages to, recomputed the way the module does.
-function stagedPath(id: string): string {
-  return join(tmpDir, 'analyze-tmp', `${encodeURIComponent(id)}.audio`);
-}
-
-// Put a file where the download will stage, so "gone afterwards" means the
-// cleanup ran rather than nothing having been written in the first place.
-function seed(id: string): string {
-  const dest = stagedPath(id);
-  mkdirSync(join(tmpDir, 'analyze-tmp'), { recursive: true });
-  writeFileSync(dest, 'stale');
-  return dest;
+function stagedFiles() {
+  const dir = join(tmpDir, 'analyze-tmp');
+  return existsSync(dir) ? readdirSync(dir).sort() : [];
 }
 
 before(async () => {
@@ -146,38 +130,38 @@ after(async () => {
 });
 
 test('a download cut off mid-body leaves no partial file behind', async () => {
-  const dest = seed('truncated');
+  const before = stagedFiles();
   await assert.rejects(analyzer.downloadCapped('truncated'));
-  assert.equal(existsSync(dest), false, 'the partial .audio must be removed when the pipeline rejects');
+  assert.deepEqual(stagedFiles(), before);
 });
 
 test('a 200 with no audio bytes leaves no zero-length file behind', async () => {
-  const dest = seed('empty');
+  const before = stagedFiles();
   await assert.rejects(analyzer.downloadCapped('empty'), /empty audio/);
-  assert.equal(existsSync(dest), false, 'the zero-length .audio must be removed');
+  assert.deepEqual(stagedFiles(), before);
 });
 
 test('an error envelope wearing an audio content type leaves no file behind', async () => {
-  const dest = seed('tiny-envelope');
+  const before = stagedFiles();
   await assert.rejects(analyzer.downloadCapped('tiny-envelope'), analyzer.NonAudioResponseError);
-  assert.equal(existsSync(dest), false, 'the .audio holding a Subsonic error envelope must be removed');
+  assert.deepEqual(stagedFiles(), before);
 });
 
-test('an error envelope caught on the content type also clears a stale staging file', async () => {
-  const dest = seed('json-header');
+test('an error envelope caught on the content type leaves no staging file', async () => {
+  const before = stagedFiles();
   await assert.rejects(analyzer.downloadCapped('json-header'), analyzer.NonAudioResponseError);
-  assert.equal(existsSync(dest), false, 'cleanup is blanket — it does not depend on this throw having written a file');
+  assert.deepEqual(stagedFiles(), before);
 });
 
-test('a non-200 clears a stale staging file too', async () => {
-  const dest = seed('server-error');
+test('a non-200 leaves no staging file', async () => {
+  const before = stagedFiles();
   await assert.rejects(analyzer.downloadCapped('server-error'), /download 500/);
-  assert.equal(existsSync(dest), false, 'the other pre-pipeline guard must not be an exception to the cleanup');
+  assert.deepEqual(stagedFiles(), before);
 });
 
 test('a download that hits the byte cap KEEPS its truncated file', async () => {
   const { path, complete } = await analyzer.downloadCapped('over-cap');
-  assert.equal(path, stagedPath('over-cap'));
+  assert.equal(dirname(normalize(path)), join(tmpDir, 'analyze-tmp'));
   assert.equal(existsSync(path), true, 'the cap is a success, not a failure — the cleanup must not fire');
   assert.equal(complete, false, 'a capped read is incomplete, which is what vetoes outro analysis');
   assert.ok(
@@ -195,8 +179,15 @@ test('real audio shorter than the backstop window is kept', async () => {
 
 test('a successful download keeps its file for the caller to hand on', async () => {
   const { path, complete } = await analyzer.downloadCapped('ok');
-  assert.equal(path, stagedPath('ok'));
+  assert.equal(dirname(normalize(path)), join(tmpDir, 'analyze-tmp'));
   assert.equal(existsSync(path), true, 'the success path must keep the staged file — the caller owns it from here');
   assert.equal(statSync(path).size, 2048);
   assert.equal(complete, true, 'a body under the byte cap is a complete file');
+});
+
+test('overlapping downloads of the same track have independent lifetimes', async () => {
+  const [a, b] = await Promise.all([analyzer.downloadCapped('ok'), analyzer.downloadCapped('ok')]);
+  assert.notEqual(a.path, b.path);
+  rmSync(a.path);
+  assert.equal(statSync(b.path).size, 2048);
 });

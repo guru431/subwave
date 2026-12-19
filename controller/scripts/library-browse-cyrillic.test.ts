@@ -18,6 +18,7 @@ const db = await import('../src/music/library-db.js');
 await db.open({ embeddingDim: 4 });
 
 const TRACKS = [
+  { id: 'ab', title: 'Песня', artist: 'абв', album: 'Альбом' },
   { id: 'kino', title: 'Группа крови', artist: 'Кино', album: 'Группа крови' },
   { id: 'agata', title: 'Как на войне', artist: 'Агата Кристи', album: 'Позорная звезда' },
   { id: 'beatles', title: 'Yesterday', artist: 'The Beatles', album: 'Help!' },
@@ -30,6 +31,11 @@ for (const t of TRACKS) {
 test.after(() => {
   db.close();
   rmSync(stateDir, { recursive: true, force: true });
+});
+
+test('browse sorts Cyrillic artists case-insensitively', () => {
+  const ordered = db.filter({ sort: 'artist' }).rows.map(row => row.id);
+  assert.ok(ordered.indexOf('ab') < ordered.indexOf('agata'));
 });
 
 const ids = (q: string) => db.filter({ q }).rows.map(r => r.id).sort();

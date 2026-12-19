@@ -112,8 +112,8 @@ export function clearPoolCache() {
   offered.clear();
 }
 
-// Offered-but-not-picked memory: a capped ranking penalty decaying with the
-// memo window; the chosen track's entry clears. A penalty, never a filter.
+// Offered-but-not-picked memory: a capped penalty for repeated offers within
+// the memo window. Expire after one quiet window, clear on selection.
 const OFFER_PENALTY = 0.15;
 const OFFER_PENALTY_CAP = 0.45;
 const offered = new Map<string, { count: number; at: number }>();
@@ -136,7 +136,8 @@ function recordOffered(ids: Array<string | undefined>) {
   for (const id of ids) {
     if (!id) continue;
     const e = offered.get(id);
-    offered.set(id, { count: (e?.count ?? 0) + 1, at: now });
+    const count = e && now - e.at <= CACHE_TTL_MS ? e.count : 0;
+    offered.set(id, { count: count + 1, at: now });
   }
 }
 

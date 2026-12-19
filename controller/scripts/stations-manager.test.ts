@@ -173,6 +173,21 @@ try {
   rmSync(root2, { recursive: true, force: true });
 }
 
+// An unwritable station card also fails before the active pointer commits.
+const cardRoot = mkdtempSync(join(tmpdir(), 'subwave-mgr-card-'));
+try {
+  writeFileSync(join(cardRoot, 'settings.json'), 'original');
+  assert.throws(() => manager.convertToMultiStation(cardRoot, 'Legacy FM', (from, to) => {
+    renameSync(from, to);
+    if (from === join(cardRoot, 'settings.json')) mkdirSync(join(cardRoot, 'stations', 'main', 'station.json'));
+  }), /state root restored/);
+  assert.equal(readFileSync(join(cardRoot, 'settings.json'), 'utf8'), 'original');
+  assert.equal(manager.isMultiStation(cardRoot), false);
+} finally {
+  rmSync(cardRoot, { recursive: true, force: true });
+}
+
+
 // createStation: conversion succeeds, then something AFTER it (the duplicate
 // copy loop's library.db backup) throws. The conversion is durable the
 // instant it returns — pointer + stations/main are already on disk — so the

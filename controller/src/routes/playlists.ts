@@ -83,7 +83,7 @@ router.post('/playlists', requireAdmin, validateBody(playlistSaveSchema), async 
   try {
     const playlist = await subsonic.createPlaylist(name, songIds, { playlistId });
     // createPlaylist doesn't touch the name on an overwrite; patch it separately.
-    if (playlistId) await subsonic.updatePlaylistMeta(playlistId, { name, public: true });
+    if (playlistId) await subsonic.updatePlaylistMeta(playlistId, { name });
     const id = playlist?.id || playlistId;
     if (id) {
       if (keepInSync) recipes.upsert({ playlistId: id, name, recipe: req.body.recipe as StoredRecipe });

@@ -214,6 +214,8 @@ test('production lookup statements select only their contracts and use indexes',
 test('concurrent upgrading connections build exactly one complete index', async () => {
   const { spawn } = await import('node:child_process');
   downgrade();
+  // Race an ALTER TABLE as well as the v27 backfill.
+  db.runDdl(db.getDb()!, 'DROP TABLE id_rotation_journal; ALTER TABLE tracks DROP COLUMN tail_start_ms; PRAGMA user_version=24;');
   db.close();
   const moduleUrl = new URL('../src/music/library-db.ts', import.meta.url).href;
   const code = `const db=await import(${JSON.stringify(moduleUrl)}); await db.open({embeddingDim:3});
@@ -243,8 +245,24 @@ test('energy projection preserves unmeasured and defensively parsed acoustic sta
     vocal_ranges_json='broken', pace_json='broken' WHERE id='unmeasured'`).run();
   energy = library.songsByEnergy('low').find(r => r.id === 'unmeasured');
   assert.equal(energy.structure, null);
-  assert.deepEqual(energy.vocalRanges, []);
+  assert.equal(energy.vocalRanges, null);
   assert.equal(energy.paceMean, null);
   assert.equal(db.getTrack('unmeasured')!.structure, null);
+  assert.equal(db.getTrack('unmeasured')!.vocalRanges, null);
+  assert.ok(db.needsVocalIds().includes('unmeasured'));
+  assert.equal(db.filter({ vocal: 'instrumental' }).rows.some(t => t.id === 'unmeasured'), false);
+  assert.equal(db.allTagged().find(t => t.id === 'unmeasured')!.vocal, null);
+  const outro = (ranges: unknown[]) => db.parseOutroJson(JSON.stringify({
+    startMs: 180000, ending: 'fade', vocalRanges: ranges,
+  }))!.vocalRanges;
+  assert.equal(outro([{}]), null);
+  assert.deepEqual(outro([]), []);
+  const update = db.getDb()!.prepare("UPDATE tracks SET vocal_ranges_json=? WHERE id='unmeasured'");
+  for (const invalid of ['null', '[{}]', '[{"startMs":null,"endMs":20}]', '[{"startMs":1']) {
+    update.run(invalid);
+    assert.equal(db.getTrack('unmeasured')!.vocalRanges, null);
+  }
+  update.run('[]');
   assert.deepEqual(db.getTrack('unmeasured')!.vocalRanges, []);
+  assert.deepEqual(library.songsByEnergy('low').find(r => r.id === 'unmeasured')!.vocalRanges, []);
 });

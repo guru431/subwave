@@ -800,7 +800,8 @@ function chunk<T>(items: T[], size: number): T[][] {
 }
 
 // Creates a playlist and returns it. Ids past the first chunk are appended;
-// playlists are made public so the operator's own Navidrome login sees them.
+// New playlists are public so the operator's own Navidrome login sees them.
+// An overwrite preserves the existing sharing setting.
 // `opts.playlistId` OVERWRITES an existing playlist's songs wholesale (Subsonic
 // createPlaylist with a playlistId replaces): first chunk replaces, rest append.
 export async function createPlaylist(
@@ -819,7 +820,7 @@ export async function createPlaylist(
     for (const ids of rest) {
       await call('updatePlaylist', { playlistId: playlist.id, songIdToAdd: ids });
     }
-    await call('updatePlaylist', { playlistId: playlist.id, public: true });
+    if (!opts.playlistId) await call('updatePlaylist', { playlistId: playlist.id, public: true });
   }
   return playlist;
 }

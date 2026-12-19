@@ -6,6 +6,7 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { existsSync, mkdirSync, createWriteStream, readFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
 import { pipeline } from 'node:stream/promises';
 import { config } from '../config.js';
 import * as subsonic from './subsonic.js';
@@ -902,7 +903,7 @@ export async function downloadCapped(
   songId: string,
 ): Promise<{ path: string; complete: boolean }> {
   mkdirSync(ANALYZE_TMP_DIR, { recursive: true });
-  const dest = `${ANALYZE_TMP_DIR}/${encodeURIComponent(songId)}.audio`;
+  const dest = `${ANALYZE_TMP_DIR}/${randomUUID()}.audio`;
   const url = subsonic.getRawStreamUrl(songId);
   const ac = new AbortController();
   const t = setTimeout(() => ac.abort(), config.analyzer.requestTimeoutMs);

@@ -16,6 +16,7 @@ const CATALOG = {
   shows: [
     { slug: 'inherits', name: 'Inherits', maxTrackSeconds: null, minTrackLengthSeconds: null },
     { slug: 'absent', name: 'Absent' },
+    { slug: 'blank', name: 'Blank', maxTrackSeconds: ' ', minTrackLengthSeconds: '' },
     { slug: 'capped', name: 'Capped', maxTrackSeconds: 600, minTrackLengthSeconds: 90 },
     { slug: 'unlimited', name: 'Unlimited', maxTrackSeconds: 0 },
   ],
@@ -38,7 +39,9 @@ after(() => { globalThis.fetch = realFetch; });
 
 test('a null cap or floor is inherited, not read as 0', async () => {
   const shows = new Map((await communityShows()).map(s => [s.slug, s]));
-  assert.equal(shows.size, 4);
+  assert.equal(shows.size, 5);
+  assert.equal(shows.get('blank')!.maxTrackSeconds, null);
+  assert.equal(shows.get('blank')!.minTrackLengthSeconds, null);
   assert.equal(shows.get('inherits')!.maxTrackSeconds, null, 'null cap overrode the station as 0');
   assert.equal(shows.get('inherits')!.minTrackLengthSeconds, null);
   assert.equal(shows.get('absent')!.maxTrackSeconds, null);

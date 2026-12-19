@@ -1,7 +1,7 @@
 // The admin library browse panel's filter query and the Observatory's
 // wide-row projection.
 
-import { SQL_HAS_MOODS, requireDb } from './handle.js';
+import { SQL_HAS_MOODS, SQL_VOCAL_RANGES, requireDb } from './handle.js';
 import type { FilterOpts, TrackRecord, TrackRow } from './types.js';
 import { parsePaceSpans, rowToTrack, safeParseArray } from './rows.js';
 
@@ -34,9 +34,9 @@ export function filter(opts: FilterOpts = {}): { total: number; rows: TrackRecor
     params.push(genre);
   }
   if (vocal === 'instrumental') {
-    where.push('vocal_ranges_json IS NOT NULL AND json_array_length(vocal_ranges_json) = 0');
+    where.push(`json_array_length(${SQL_VOCAL_RANGES}) = 0`);
   } else if (vocal === 'vocal') {
-    where.push('vocal_ranges_json IS NOT NULL AND json_array_length(vocal_ranges_json) > 0');
+    where.push(`json_array_length(${SQL_VOCAL_RANGES}) > 0`);
   }
   // SQL twin of show-filter's resolveEraYear (#842/#1418); the OR is
   // `yearUntrusted`'s composition and the two must move together.
@@ -60,17 +60,17 @@ export function filter(opts: FilterOpts = {}): { total: number; rows: TrackRecor
   const PACE_MEAN_SQL =
     `(SELECT AVG(json_extract(je.value,'$.value')) FROM json_each(tracks.pace_json) je)`;
   const DEFAULT_ORDER =
-    `ORDER BY LOWER(COALESCE(artist,'')) , LOWER(COALESCE(album,'')) , LOWER(COALESCE(title,''))`;
+    `ORDER BY ulower(COALESCE(artist,'')) , ulower(COALESCE(album,'')) , ulower(COALESCE(title,''))`;
   // Null-prototype so an unknown `sort` can only miss: `sort` is unchecked query
   // input, and `__proto__`/`toString` off a literal would reach the SQL.
   const ORDER_BY: Record<string, string> = Object.assign(Object.create(null), {
     artist: DEFAULT_ORDER,
-    title: `ORDER BY LOWER(COALESCE(title,'')) , LOWER(COALESCE(artist,''))`,
-    year: `ORDER BY year DESC, LOWER(COALESCE(artist,''))`,
+    title: `ORDER BY ulower(COALESCE(title,'')) , ulower(COALESCE(artist,''))`,
+    year: `ORDER BY year DESC, ulower(COALESCE(artist,''))`,
     taggedAt: 'ORDER BY tagged_at DESC',
-    bpm: `ORDER BY (bpm IS NULL), bpm ASC, LOWER(COALESCE(artist,''))`,
-    loudness: `ORDER BY (loudness_lufs IS NULL), loudness_lufs DESC, LOWER(COALESCE(artist,''))`,
-    pace: `ORDER BY (${PACE_MEAN_SQL}) IS NULL, (${PACE_MEAN_SQL}) DESC, LOWER(COALESCE(artist,''))`,
+    bpm: `ORDER BY (bpm IS NULL), bpm ASC, ulower(COALESCE(artist,''))`,
+    loudness: `ORDER BY (loudness_lufs IS NULL), loudness_lufs DESC, ulower(COALESCE(artist,''))`,
+    pace: `ORDER BY (${PACE_MEAN_SQL}) IS NULL, (${PACE_MEAN_SQL}) DESC, ulower(COALESCE(artist,''))`,
   });
   const orderSql = ORDER_BY[sort] ?? DEFAULT_ORDER;
 
@@ -112,7 +112,7 @@ interface ObservatoryTrackRow {
 
 const OBSERVATORY_COLS = `id, title, artist, album, year, genres, genre, duration_sec,
   moods, energy, source, confidence, bpm, musical_key, analysis_confidence,
-  loudness_lufs, pace_json, vocal_ranges_json, map_x, map_y`;
+  loudness_lufs, pace_json, ${SQL_VOCAL_RANGES} AS vocal_ranges_json, map_x, map_y`;
 
 export function rowToObservatory(row: TrackRow): ObservatoryTrackRow {
   // ~14 spans, so the mean is cheap; the fat blobs are never selected.

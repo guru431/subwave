@@ -244,8 +244,10 @@ function normalizeShow(raw: any): CommunityShow | null {
   if (!name) return null;
   // The catalog spells "no cap of its own" as an explicit null, and Number(null)
   // is 0 — an explicit "unlimited" that overrides the station instead of inheriting.
-  const seconds = raw?.maxTrackSeconds == null ? NaN : Number(raw.maxTrackSeconds);
-  const floorSeconds = raw?.minTrackLengthSeconds == null ? NaN : Number(raw.minTrackLengthSeconds);
+  const trackSeconds = (value: unknown) => {
+    const n = typeof value === 'number' ? value : Number(str(value) || NaN);
+    return Number.isInteger(n) && n >= 0 ? n : null;
+  };
   return {
     slug,
     name,
@@ -264,10 +266,10 @@ function normalizeShow(raw: any): CommunityShow | null {
     banter: raw?.banter === true,
     programme: raw?.programme === true,
     segmentSkill: str(raw?.segmentSkill).slice(0, SHOW_SEGMENT_SKILL_MAX),
-    maxTrackSeconds: Number.isInteger(seconds) && seconds >= 0 ? seconds : null,
+    maxTrackSeconds: trackSeconds(raw.maxTrackSeconds),
     // Bounds are the show validator's, applied on install — a catalog value out
     // of range is clamped there rather than dropped here, same as the cap.
-    minTrackLengthSeconds: Number.isInteger(floorSeconds) && floorSeconds >= 0 ? floorSeconds : null,
+    minTrackLengthSeconds: trackSeconds(raw.minTrackLengthSeconds),
     submittedBy: optStr(raw?.submittedBy, 80),
     dateAdded: optStr(raw?.dateAdded, 10),
     dateModified: optStr(raw?.dateModified, 10),

@@ -1,6 +1,6 @@
 // Mood- and tag-keyed reads, plus the per-genre embedding centroids.
 
-import { SQL_HAS_MOODS, SQL_NO_MOODS, requireDb } from './handle.js';
+import { SQL_HAS_MOODS, SQL_NO_MOODS, SQL_VOCAL_RANGES, requireDb } from './handle.js';
 import type { EnergyValue, MoodPoolRecord, MoodPoolRow, EnergyPoolRecord, EnergyPoolRow } from './types.js';
 import { rowToMoodPool, rowToEnergyPool, safeParseArray } from './rows.js';
 
@@ -252,12 +252,7 @@ export function candidateFilterTracks(): Array<{
   };
   const rows = requireDb().prepare(`SELECT id, title, artist, year, original_year,
     is_compilation, era_untrusted, genres, genre, moods, audio_moods, energy, duration_sec,
-    CASE
-      WHEN vocal_ranges_json IS NULL THEN NULL
-      WHEN json_valid(vocal_ranges_json) AND json_type(vocal_ranges_json) = 'array'
-        THEN json_array_length(vocal_ranges_json)
-      ELSE NULL
-    END AS vocal_range_count
+    json_array_length(${SQL_VOCAL_RANGES}) AS vocal_range_count
     FROM tracks`).all() as CandidateFilterRow[];
   return rows.map((row) => ({
     id: row.id,

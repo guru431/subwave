@@ -826,7 +826,8 @@ def run_real_cleanup_integration():
             failed.write(source.read(4))
         original_fetch = aw.fetch_audio
         aw.fetch_audio = lambda _url: (failed_source, False)
-        before = set(glob.glob("/tmp/swanalyze_dec_*.wav"))
+        decoded = os.path.join(glob.escape(tempfile.gettempdir()), "swanalyze_dec_*.wav")
+        before = set(glob.glob(decoded))
         failed = False
         try:
             try:
@@ -840,7 +841,7 @@ def run_real_cleanup_integration():
             aw.fetch_audio = original_fetch
         assert failed, "invalid real FLAC unexpectedly analyzed"
         assert not os.path.exists(failed_source), failed_source
-        assert set(glob.glob("/tmp/swanalyze_dec_*.wav")) == before
+        assert set(glob.glob(decoded)) == before
 
         # Interruption is necessarily controlled. Let real ffmpeg fully produce
         # a real recovery WAV first, then raise KeyboardInterrupt at the process
