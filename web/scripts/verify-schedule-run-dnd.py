@@ -166,7 +166,7 @@ def settle_scroll(page: Page) -> int | float:
             return current
         last = current
         page.wait_for_timeout(100)
-    return last or 0
+    raise AssertionError(f"scroll did not settle after 40 samples (last position {last})")
 
 
 def mouse_drag(page: Page, source: Any, target: Any) -> None:

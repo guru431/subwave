@@ -182,7 +182,7 @@ export interface AttachmentsContext {
 
 export interface TextInputContext {
   value: string;
-  setInput: (v: string) => void;
+  setInput: (v: string | ((current: string) => string)) => void;
   clear: () => void;
 }
 
@@ -683,11 +683,6 @@ export const PromptInput = ({
     ? controller.attachments.openFileDialog
     : openFileDialogLocal;
 
-  const clear = useCallback(() => {
-    clearAttachments();
-    clearReferencedSources();
-  }, [clearAttachments, clearReferencedSources]);
-
   // Register the hidden file input so external menus can call openFileDialog().
   useEffect(() => {
     if (!usingProvider) {
@@ -843,30 +838,19 @@ export const PromptInput = ({
         }
 
         // Keep any text entered while attachments were being read.
-        if (!usingProvider && readText() === text) form.reset();
-        const result = onSubmit({ files: convertedFiles, text }, event);
-
-        if (result instanceof Promise) {
-          try {
-            await result;
-            clear();
-            if (usingProvider) {
-              controller.textInput.clear();
-            }
-          } catch {
-            // Don't clear on error — the user may want to retry.
-          }
-        } else {
-          clear();
-          if (usingProvider) {
-            controller.textInput.clear();
-          }
+        await onSubmit({ files: convertedFiles, text }, event);
+        for (const file of files) remove(file.id);
+        setReferencedSources(current => current.filter(source => !referencedSources.includes(source)));
+        if (usingProvider) {
+          controller.textInput.setInput(current => current === text ? "" : current);
+        } else if (readText() === text) {
+          form.reset();
         }
       } catch {
         // Don't clear on error — the user may want to retry.
       }
     },
-    [usingProvider, controller, files, onSubmit, onError, clear]
+    [usingProvider, controller, files, referencedSources, onSubmit, onError, remove]
   );
 
   const inner = (

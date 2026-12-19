@@ -168,6 +168,9 @@ export function useStationFeed(
         const leadMs = leadMsRef.current;
         const audibleAt = Number.isFinite(serverStart) ? serverStart + leadMs : Date.now();
 
+        // A fresh poll also supersedes a pending switch when the old track returns.
+        if (promoteTimerRef.current) clearTimeout(promoteTimerRef.current);
+        promoteTimerRef.current = null;
         if (trackKey !== lastTrackKeyRef.current) {
           const commit = () => {
             promoteTimerRef.current = null;
@@ -180,12 +183,10 @@ export function useStationFeed(
           // the stream drops, or on the first payload (a cold load has no
           // earlier track to keep showing).
           if (wait <= 0 || trackKey == null || lastTrackKeyRef.current == null) {
-            if (promoteTimerRef.current) clearTimeout(promoteTimerRef.current);
             commit();
           } else {
             // Re-armed on every poll while the switch is pending, so the wait
             // is recomputed against the freshest server stamp.
-            if (promoteTimerRef.current) clearTimeout(promoteTimerRef.current);
             promoteTimerRef.current = setTimeout(commit, wait);
           }
         } else {

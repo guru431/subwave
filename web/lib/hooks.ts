@@ -38,6 +38,7 @@ interface WebkitWindow {
 interface ElementAudioGraph {
   ctx: AudioContext;
   analyser: AnalyserNode;
+  hasSignal?: boolean;
 }
 
 // One Web Audio graph per media element, for the lifetime of the page.
@@ -89,7 +90,6 @@ export function useAnalyser(
 ): Analyser {
   const analyserRef = useRef<AnalyserNode | null>(null);
   const binsRef = useRef<Uint8Array<ArrayBuffer> | null>(null);
-  const probedRef = useRef(false);
   const [ready, setReadyState] = useState(false);
   const [sampleRate, setSampleRate] = useState<number | null>(null);
   // In a ref so `read`'s identity never changes and the caller's rAF effect holds.
@@ -116,14 +116,13 @@ export function useAnalyser(
         setSampleRate(graph.ctx.sampleRate);
         if (graph.ctx.state === 'suspended') await graph.ctx.resume();
         if (cancelled) return;
-        setReady(true);
+        setReady(graph.hasSignal !== false);
 
         // Some non-iOS WebKit builds wire the graph up but return only zeros.
         // Probe once after playback starts; no samples in ~600ms means fall back.
-        if (probedRef.current) return;
+        if (graph.hasSignal !== undefined) return;
         onPlaying = () => {
-          if (probedRef.current || cancelled) return;
-          probedRef.current = true;
+          if (probeInterval || graph.hasSignal !== undefined || cancelled) return;
           let max = 0;
           let ticks = 0;
           probeInterval = setInterval(() => {
@@ -143,7 +142,8 @@ export function useAnalyser(
             if (++ticks >= 12) {
               if (probeInterval) clearInterval(probeInterval);
               probeInterval = null;
-              if (max === 0) {
+              graph.hasSignal = max > 0;
+              if (!graph.hasSignal) {
                 // Fall back but never disconnect: the source feeds the speakers
                 // through this graph, so tearing it down mutes playback.
                 setReady(false);

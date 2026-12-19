@@ -44,6 +44,24 @@ class ReadinessTests(unittest.TestCase):
             wait("http://fixture", timeout=2)
 
 
+class PersonaCleanupTests(unittest.TestCase):
+    def test_removes_only_the_fixture_when_a_later_check_fails(self):
+        original = {"name": "Original"}
+        updated = {"name": "Updated"}
+        api = Mock(side_effect=[
+            json.dumps({"values": {"personas": [original]}}),
+            json.dumps({"values": {"personas": [updated, {"name": "Fixture"}]}}),
+        ])
+        write = Mock()
+        verify = source_function(
+            "personas", json=json, api=api, api_write=write, PERSONA_VERIFY_NAME="Fixture",
+            verify_persona_editor=Mock(side_effect=RuntimeError("check failed")),
+        )
+        with self.assertRaisesRegex(RuntimeError, "check failed"):
+            verify(None)
+        write.assert_called_once_with("POST", "/settings", {"personas": [updated]})
+
+
 class TakeoverCleanupTests(unittest.TestCase):
     def test_failed_check_cancels_takeover_and_removes_its_show(self):
         for cancel_fails in (False, True):

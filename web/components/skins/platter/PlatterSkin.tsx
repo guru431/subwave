@@ -448,7 +448,7 @@ export default function PlatterSkin(_props: SkinProps) {
               {history.length > 0 ? (
                 history.map((h, i) => (
                   <div
-                    key={`${entryTime(h) ?? ''}-${h.title ?? i}`}
+                    key={`${entryTime(h) ?? ''}-${h.title ?? ''}-${i}`}
                     className="flex items-center gap-3 border-b border-soft-border px-3.5 py-2 last:border-b-0"
                   >
                     <span className="size-1.5 flex-none rounded-full border border-[var(--accent-2)]" aria-hidden="true" />

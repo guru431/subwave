@@ -656,11 +656,13 @@ export function ReviewStep({
   const onSave = async () => {
     setBusy(true);
     setErr(null);
-    const r = await w.save();
-    if (r.ok) {
-      onDone();
-    } else {
-      setErr(r.error || 'save failed');
+    try {
+      const r = await w.save();
+      if (r.ok) onDone();
+      else setErr(r.error || 'save failed');
+    } catch (error) {
+      setErr(error instanceof Error ? error.message : 'save failed');
+    } finally {
       setBusy(false);
     }
   };

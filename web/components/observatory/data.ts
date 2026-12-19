@@ -721,7 +721,7 @@ export function buildMockLibrary(count = 400): LibraryData {
     soundMap: false,
     stats: {
       total: count,
-      distinctArtists: Object.keys(byGenre).length * 6,
+      distinctArtists: new Set(tracks.map(track => track.artist)).size,
       byMood,
       byEnergy,
       byGenre,
@@ -807,7 +807,7 @@ export function buildMockDetail(track: ObsTrack): TrackDetail {
   const fade = rng() < 0.4;
   const outro = track.analysed
     ? {
-        startMs: Math.round(totalMs - (fade ? 9000 : 3000) - rng() * 4000),
+        startMs: Math.max(0, Math.round(totalMs - (fade ? 9000 : 3000) - rng() * 4000)),
         ending: (fade ? 'fade' : 'cold') as 'fade' | 'cold',
         lufs: track.loudnessLufs != null ? Math.round((track.loudnessLufs - (fade ? 7 : 1.5)) * 10) / 10 : null,
         bpm: track.bpm,

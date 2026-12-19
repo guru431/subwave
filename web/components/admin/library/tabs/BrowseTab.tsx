@@ -88,6 +88,9 @@ export default function BrowseTab({
   const moodCounts = stats?.byMood || libStats?.byMood || {};
   const energyCounts = stats?.byEnergy || libStats?.byEnergy || {};
   const totalPages = browse ? Math.max(1, Math.ceil(browse.total / PAGE_SIZE)) : 1;
+  useEffect(() => {
+    if (browse && page >= totalPages) setPage(totalPages - 1);
+  }, [browse, page, totalPages]);
   const filtersActive =
     moods.length > 0 || energy !== 'any' || vocal !== 'any' || !!genre || !!yearFrom || !!yearTo || !!q.trim();
 

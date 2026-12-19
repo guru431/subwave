@@ -44,9 +44,14 @@ export function pollWhileVisible(
   // Foreground always fires at once — arriving (or coming back) wants fresh
   // data now; a background re-arm just waits for its first tick. Unless it
   // re-arms a STOPPED poll (Fork, see resync): that data is as old as the stop.
+  let wasHidden = document.hidden;
   const sync = () => {
+    const resumed = wasHidden && !document.hidden;
+    wasHidden = document.hidden;
     if (!document.hidden) {
-      arm(intervalMs, true);
+      // A visibility change should refresh even when the background cadence matched.
+      if (resumed && id != null && armedMs === intervalMs) fn();
+      else arm(intervalMs, true);
       return;
     }
     const ms = hiddenIntervalMs?.() ?? null;

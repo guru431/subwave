@@ -1394,19 +1394,6 @@ header.bs-masthead-lift {
     }
 }
 
-/* Phone: tighten type and gap so the remaining five hold one line down to
-   ~360px. Verified at 360/375/390/430. */
-@media (max-width: 560px) {
-    .bs-masthead-nav {
-        gap: 8px 10px;
-    }
-    .bs-masthead-link,
-    .bs-masthead-trigger {
-        font-size: 10px;
-        letter-spacing: 0.14em;
-    }
-}
-
 /* BROADSHEET — landing-page newspaper utilities, all prefixed `.bs-` so they
    don't collide with the V3 player utilities. */
 
@@ -1437,6 +1424,16 @@ header.bs-masthead-lift {
 .bs-masthead-status {
     justify-content: flex-end;
 }
+/* Masthead wordmark. Tracking relaxed from the old mono -0.04em so the serifs
+   don't collide at display size. */
+.bs-wordmark {
+    font-size: clamp(48px, 9vw, 128px);
+    line-height: 0.85;
+    letter-spacing: -0.015em;
+    font-weight: 900;
+    text-transform: uppercase;
+}
+
 @media (max-width: 560px) {
     .bs-masthead-head {
         align-items: center;
@@ -1458,7 +1455,9 @@ header.bs-masthead-lift {
     .bs-masthead-nav {
         gap: 7px;
     }
-    .bs-masthead-link {
+    .bs-masthead-link,
+    .bs-masthead-trigger {
+        font-size: 10px;
         letter-spacing: 0.12em;
     }
 }
@@ -1468,19 +1467,10 @@ header.bs-masthead-lift {
     .bs-masthead-nav {
         gap: 5px;
     }
-    .bs-masthead-link {
+    .bs-masthead-link,
+    .bs-masthead-trigger {
         letter-spacing: 0.06em;
     }
-}
-
-/* Masthead wordmark. Tracking relaxed from the old mono -0.04em so the serifs
-   don't collide at display size. */
-.bs-wordmark {
-    font-size: clamp(48px, 9vw, 128px);
-    line-height: 0.85;
-    letter-spacing: -0.015em;
-    font-weight: 900;
-    text-transform: uppercase;
 }
 
 /* Off-register ink plate behind the nameplate. Em offsets so the drift scales

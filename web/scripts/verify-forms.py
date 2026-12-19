@@ -1469,18 +1469,20 @@ def personas(page):
     round trip and a mocked one would catch identically, since neither the
     client nor the server does any index remapping of its own.
     """
-    def find_verify_persona():
-        return find_by_name("/settings", "values.personas", PERSONA_VERIFY_NAME)
+    def remove_fixture():
+        roster = json.loads(api("/settings"))["values"]["personas"]
+        remaining = [p for p in roster if p.get("name") != PERSONA_VERIFY_NAME]
+        if len(remaining) != len(roster):
+            api_write("POST", "/settings", {"personas": remaining})
 
-    # Best-effort cleanup from a run that crashed before finishing. Personas
-    # have no per-row DELETE endpoint (the roster is one whole-array `POST
-    # /settings` patch) — idempotent across repeated runs the same way
-    # skills()/blockrules() pre-clean their own fixtures.
-    if find_verify_persona():
-        data = json.loads(api("/settings"))
-        remaining = [p for p in data["values"]["personas"] if p.get("name") != PERSONA_VERIFY_NAME]
-        api_write("POST", "/settings", {"personas": remaining})
+    remove_fixture()
+    try:
+        verify_persona_editor(page)
+    finally:
+        remove_fixture()
 
+
+def verify_persona_editor(page):
     page.goto(f"{WEB}/admin/personas")
     page.wait_for_selector("text=The voices on your station.")
 
@@ -1517,9 +1519,7 @@ def personas(page):
     dialog.get_by_role("button", name="Close").click()
     dialog.wait_for(state="detached")
 
-    # 3. Save — a genuinely NEW persona (not a mutation of a seeded fixture,
-    #    so nothing here needs reverting for repeatability beyond the
-    #    pre-clean above) persists through a real POST /settings round trip.
+    # 3. Persist a new fixture through a real POST /settings round trip.
     page.get_by_role("button", name="+ Add persona").click()
     dialog = page.get_by_role("dialog")
     dialog.wait_for()

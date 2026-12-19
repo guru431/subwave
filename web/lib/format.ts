@@ -104,6 +104,8 @@ export function zonedDayHour(date: Date, tz?: string | null): { dow: number; hou
 
 export function relTime(t: string | number | Date): string {
   const diff = (Date.now() - new Date(t).getTime()) / 1000;
+  if (!Number.isFinite(diff)) return '—';
+  if (diff < 0) return '0s';
   if (diff < 60) return `${Math.max(1, Math.floor(diff))}s`;
   if (diff < 3600) return `${Math.floor(diff / 60)}m`;
   if (diff < 86400) return `${Math.floor(diff / 3600)}h`;

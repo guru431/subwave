@@ -51,7 +51,11 @@ function roomHeaders(auth: string | null, json = false): Record<string, string> 
 
 async function roomBody(r: Response): Promise<unknown> {
   if (!r.ok) throw new Error(ROOM_ERRORS[r.status] ?? `the room answered ${r.status}`);
-  return r.json();
+  try {
+    return await r.json();
+  } catch {
+    throw new Error('The room returned an invalid response. Expected JSON.');
+  }
 }
 
 async function roomDecide(auth: string | null, body: unknown): Promise<unknown> {

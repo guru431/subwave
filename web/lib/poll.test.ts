@@ -103,6 +103,18 @@ test('смена видимости — как раньше: в фон без в
   poll();
 });
 
+test('возврат на вкладку обновляет данные и при равных интервалах', () => {
+  let fires = 0;
+  const poll = pollWhileVisible(() => { fires++; }, 5000, () => 5000);
+  setHidden(true);
+  setHidden(false);
+  poll.resync();
+  assert.equal(fires, 2);
+  assert.deepEqual(armed(), [5000]);
+  poll();
+});
+
+
 test('resync после очистки опрос не воскрешает', () => {
   const poll = pollWhileVisible(() => {}, 5000, () => 15000);
   poll();

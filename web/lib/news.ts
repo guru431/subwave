@@ -59,10 +59,14 @@ function readRaw(): { slug: string; raw: string }[] {
   }
   return files
     .filter((f) => f.endsWith('.md'))
-    .map((f) => ({
-      slug: fileToSlug(f),
-      raw: fs.readFileSync(path.join(NEWS_DIR, f), 'utf8'),
-    }));
+    .flatMap((f) => {
+      try {
+        return [{ slug: fileToSlug(f), raw: fs.readFileSync(path.join(NEWS_DIR, f), 'utf8') }];
+      } catch {
+        console.warn('[news] skipping unreadable article', f);
+        return [];
+      }
+    });
 }
 
 function parseMeta(slug: string, raw: string): NewsMeta {

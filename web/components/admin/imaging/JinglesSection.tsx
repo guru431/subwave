@@ -290,7 +290,7 @@ export function JinglesSection({
   createJingle, uploadJingle, saveSettings, onDelete, adminFetch,
 }: JinglesSectionProps) {
   const ratioRaw = data.values?.jingleRatio;
-  const ratioDirty = jingleRatio !== String(ratioRaw);
+  const ratioDirty = jingleRatio !== String(ratioRaw ?? '');
   const ratioMetric = ratioRaw == null ? '—' : ratioRaw === 0 ? 'off' : `1 : ${ratioRaw}`;
   // Who counts the tracks (#1619). Unlike the ratio this is not held in a
   // dirty-string: a segmented control has no half-typed state, so it posts on
