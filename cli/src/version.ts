@@ -35,7 +35,7 @@ export function movePinInEnv(
       current = current.slice(1, -1);
     }
     // Only migrate a concrete version pin (`0.35.0`, `0.35`, `v0.35.0`).
-    if (!/^v?\d+\.\d+/.test(current)) return null;
+    if (!/^v?\d+\.\d+(?:\.\d+)?$/.test(current)) return null;
     if (current === target) return null;
     lines[i] = `SUBWAVE_VERSION=${target}`;
     return { text: lines.join('\n'), from: current };

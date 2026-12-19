@@ -35,7 +35,7 @@ for layer in json.loads((base / 'image/manifest.json').read_text())['layers']:
                 else:
                     subprocess.run(['sudo', '-n', 'rm', '-rf', str(target)], check=True)
     subprocess.run(['sudo', '-n', 'tar', '-xf', str(archive), '-C', str(root),
-                    '--exclude=dev/*', '--exclude=*/.wh.*'], check=True)
+                    '--exclude=dev/*', '--exclude=.wh.*', '--exclude=*/.wh.*'], check=True)
 PY
 ROOT=$(realpath "$DIR/rootfs")
 sudo -n mkdir -p "$ROOT/dev"

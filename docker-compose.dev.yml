@@ -218,7 +218,7 @@ services:
   # who sets COMPOSE_PROFILES at all (which docs/tts-heavy.md tells Unraid and
   # Portainer operators to do). See docs/tts-heavy.md#turning-the-analyzer-off.
   analyzer:
-    # Default: LEAN multi-arch. ANALYZER_HEAVY=1 → CLAP + Demucs heavy image.
+    # Default: lean. Unset ANALYZER_HEAVY for lean, any non-empty value selects heavy.
     image: ghcr.io/perminder-klair/subwave-analyzer${ANALYZER_HEAVY:+-heavy}:${SUBWAVE_VERSION:-latest}
     build:
       context: .

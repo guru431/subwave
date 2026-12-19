@@ -55,6 +55,12 @@ function parseArgs(argv) {
     out[key] = value;
     i++;
   }
+  for (const key of ['limit', 'concurrency']) {
+    if (out[key] === undefined) continue;
+    const value = Number(out[key]);
+    if (!Number.isSafeInteger(value) || value < 1) throw new Error(`--${key} must be a positive integer`);
+    out[key] = value;
+  }
   return out;
 }
 
@@ -76,18 +82,9 @@ if (!clientId) {
   process.exit(1);
 }
 
-function positiveIntegerArg(name, fallback) {
-  const raw = args[name];
-  const value = raw === undefined ? fallback : Number(raw);
-  if (!Number.isSafeInteger(value) || value < 1) {
-    throw new Error(`--${name} must be a positive integer`);
-  }
-  return value;
-}
-
 const config = {
   out: args.out || './jamendo-music',
-  limit: positiveIntegerArg('limit', 2000),
+  limit: args.limit ?? 2000,
   // Accepted CC licenses (aliases). NC / ND are fine for a non-commercial demo
   // that rebroadcasts the music unmodified.
   licenses: String(args.licenses || 'ccby,ccbysa,ccbync,ccbyncnd')
@@ -97,7 +94,7 @@ const config = {
   tags: args.tags ? String(args.tags) : null,
   fuzzytags: args.fuzzytags ? String(args.fuzzytags) : null,
   order: args.order || 'popularity_total',
-  concurrency: positiveIntegerArg('concurrency', 4),
+  concurrency: args.concurrency ?? 4,
 };
 
 // Resolve requested aliases -> the set of CC slugs we'll accept.
@@ -240,6 +237,8 @@ async function getCover(track) {
       buf = null; // cover is best-effort
     }
   }
+  // Keep a small window of recent albums even on unbounded pulls.
+  if (coverCache.size >= 64) coverCache.delete(coverCache.keys().next().value);
   coverCache.set(key, buf);
   return buf;
 }

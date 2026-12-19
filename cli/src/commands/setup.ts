@@ -455,6 +455,13 @@ async function promptTimezone(): Promise<string> {
     message: 'Timezone (IANA id)',
     initialValue: detected,
     placeholder: 'Europe/London',
+    validate: (v) => {
+      try {
+        new Intl.DateTimeFormat('en', { timeZone: v });
+      } catch {
+        return 'Enter a valid IANA timezone, e.g. Europe/London';
+      }
+    },
   }), { backOnCancel: false });
 }
 

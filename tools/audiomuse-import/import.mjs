@@ -33,7 +33,13 @@ function parseArgs(argv) {
     if (a === '--audiomuse-url') args.audiomuseUrl = next();
     else if (a === '--library-db') args.libraryDb = next();
     else if (a === '--concurrency') args.concurrency = Math.max(1, Number(next()) || 8);
-    else if (a === '--limit') args.limit = Number(next()) || undefined;
+    else if (a === '--limit') {
+      args.limit = Number(next());
+      if (!Number.isSafeInteger(args.limit) || args.limit < 1) {
+        console.error('--limit must be a positive integer');
+        args.badArg = true;
+      }
+    }
     else if (a === '--mood-cutoff') {
       // Guard NaN/out-of-range: an unparseable value would silently disable
       // mood filtering, since `score < NaN` is always false (#934).
@@ -122,12 +128,15 @@ async function* iterateAudioMuseTracks(baseUrl, { limit } = {}) {
   }
 }
 
-function makeWriter(db) {
+function makeWriter(db, userVersion) {
+  // Since v16 genre is a generated projection of the first genres entry.
+  const genreColumn = userVersion >= 16 ? 'genres' : 'genre';
+  const updates = new Map();
   const selectStmt = db.prepare(
     `SELECT bpm, musical_key, moods FROM tracks WHERE id = ?`,
   );
   const insertStmt = db.prepare(
-    `INSERT INTO tracks (id, title, artist, album, year, genre, bpm, musical_key,
+    `INSERT INTO tracks (id, title, artist, album, year, ${genreColumn}, bpm, musical_key,
         moods, energy, source, tagger_version, tagged_at)
      VALUES (@id, @title, @artist, @album, @year, @genre, @bpm, @musicalKey,
         @moods, @energy, 'manual', @taggerVersion, @now)`,
@@ -138,6 +147,8 @@ function makeWriter(db) {
     const now = new Date().toISOString();
     const moodsJson = mapped.moods.length ? JSON.stringify(mapped.moods) : null;
 
+    const genre = mapped.genre == null ? null
+      : userVersion >= 16 ? JSON.stringify([mapped.genre]) : mapped.genre;
     if (!existing) {
       insertStmt.run({
         id,
@@ -145,7 +156,7 @@ function makeWriter(db) {
         artist: meta.artist ?? null,
         album: meta.album ?? null,
         year: Number.isFinite(meta.year) ? meta.year : null,
-        genre: mapped.genre ?? null,
+        genre,
         bpm: mapped.bpm,
         musicalKey: mapped.musicalKey,
         moods: moodsJson,
@@ -187,12 +198,16 @@ function makeWriter(db) {
     }
     // Genre only fills a truly empty genre.
     if (mapped.genre != null) {
-      sets.push('genre = COALESCE(genre, @genre)');
-      params.genre = mapped.genre;
+      sets.push(userVersion >= 16
+        ? "genres = CASE WHEN genres IS NULL OR genres = '[]' THEN @genre ELSE genres END"
+        : 'genre = COALESCE(genre, @genre)');
+      params.genre = genre;
     }
 
     if (!sets.length) return 'skipped';
-    db.prepare(`UPDATE tracks SET ${sets.join(', ')} WHERE id = @id`).run(params);
+    const fields = sets.join(', ');
+    if (!updates.has(fields)) updates.set(fields, db.prepare(`UPDATE tracks SET ${fields} WHERE id = @id`));
+    updates.get(fields).run(params);
     return 'updated';
   };
 }
@@ -239,7 +254,7 @@ async function main() {
   if (args.dryRun) console.log('Mode: DRY RUN (no writes)');
   console.log('');
 
-  const writeTrack = makeWriter(db);
+  const writeTrack = makeWriter(db, userVersion);
   const counts = { seen: 0, inserted: 0, updated: 0, skipped: 0, noSignal: 0 };
   const samples = [];
 

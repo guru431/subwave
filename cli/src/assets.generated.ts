@@ -908,7 +908,7 @@ services:
   # who sets COMPOSE_PROFILES at all (which docs/tts-heavy.md tells Unraid and
   # Portainer operators to do). See docs/tts-heavy.md#turning-the-analyzer-off.
   analyzer:
-    # Default: LEAN multi-arch. ANALYZER_HEAVY=1 → CLAP + Demucs heavy image.
+    # Default: lean. Unset ANALYZER_HEAVY for lean, any non-empty value selects heavy.
     image: ghcr.io/perminder-klair/subwave-analyzer\${ANALYZER_HEAVY:+-heavy}:\${SUBWAVE_VERSION:-latest}
     build:
       context: .
@@ -1243,6 +1243,7 @@ SITE_URL=
 # Two heavier dimensions — CLAP "sounds-like" embeddings and Demucs vocal ranges
 # — need a CPU-torch stack that's NOT in the default image. Enable them by
 # pulling the heavy analyzer image (a one-liner, no rebuild):
+# Leave unset or empty for lean. Any non-empty value (including 0) selects heavy.
 # ANALYZER_HEAVY=1   # switch the \`analyzer\` service to subwave-analyzer-heavy
 #
 # Don't want the local analyzer container at all — because analysis runs on

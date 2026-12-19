@@ -28,7 +28,7 @@ tool checks `provider_type` on the first page and refuses if it isn't `navidrome
 | `key` + `scale` | `musical_key` | converted to Camelot (e.g. A minor → `8A`) |
 | `energy` | `energy` | bucketed to `low` / `medium` / `high` |
 | `mood_vector` + `other_features` | `moods` (JSON array) | static translation to SUB/WAVE's 17-mood vocab (see `map.mjs`); genre/decade tags don't produce moods |
-| top genre tag from `mood_vector` | `genre` | only fills an empty genre |
+| top genre tag from `mood_vector` | `genres` (legacy `genre` before v16) | only fills an empty genre |
 
 ### What does NOT transfer (still needs `npm run analyze`)
 
