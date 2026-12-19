@@ -32,11 +32,17 @@ const agentSource = readFileSync(resolve(here, '../src/broadcast/dj-agent.ts'), 
 const agentStart = agentSource.indexOf('async function pickViaAgent');
 const agentEnd = agentSource.indexOf('\nasync function ', agentStart + 1);
 const pickViaAgentSource = agentSource.slice(agentStart, agentEnd < 0 ? undefined : agentEnd);
-const timingAt = pickViaAgentSource.indexOf('const linkAirAt = clockAllowed ? linkClockAt(showAt, Date.now()) : null;');
+const timingAt = pickViaAgentSource.search(/const linkAirAt\s*=\s*linkClockAt\(showAt,\s*Date\.now\(\)\)/);
 const writerAt = pickViaAgentSource.indexOf('const generated = await generatePickLink');
 const finalGuardAt = pickViaAgentSource.indexOf('const albumHours =');
 assert.ok(timingAt > finalGuardAt && timingAt < writerAt,
   'the writer clock must be recomputed after selection guards and immediately before link generation');
+assert.match(pickViaAgentSource.slice(writerAt), /speechClockContext\(ctx,\s*linkAirAt\)/,
+  'the writer needs the forecast daypart even when the station disables spoken time');
+assert.match(pickViaAgentSource.slice(writerAt), /clockIsAirTime:\s*!!linkAirAt\s*&&\s*clockAllowed\b/,
+  'offering a time to the writer requires station permission');
+assert.match(pickViaAgentSource, /linkClockStampFor\(linkAirAt,\s*clockAllowed\)/,
+  'the queued drift stamp must respect the same clock policy');
 assert.doesNotMatch(
   pickViaAgentSource.slice(0, pickViaAgentSource.indexOf('{\n', pickViaAgentSource.indexOf('async function'))),
   /linkAirAt/,
