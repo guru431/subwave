@@ -205,6 +205,7 @@ trusted_proxy_valid() {
             ;;
     esac
     # IPv4: exactly four dot-separated decimal octets, each 0-255.
+    case "$addr" in *.) return 1 ;; esac
     rest=$addr
     while [ "$n" -lt 4 ]; do
         case "$rest" in
@@ -299,10 +300,9 @@ RENDERED=/etc/icecast2/icecast.xml
 
 bootstrap_state_dirs "$STATE_ROOT" "$STATE_DIR"
 
-# The compose logs bind mount lands owned by root on first boot; liquidsoap
-# (uid 10000) writes radio.log there.
+# Only the log directory and the active log need to follow the mixer uid.
 mkdir -p /var/log/liquidsoap
-chown -R liquidsoap:liquidsoap /var/log/liquidsoap 2>/dev/null || true
+chown -h liquidsoap:liquidsoap /var/log/liquidsoap /var/log/liquidsoap/radio.log 2>/dev/null || true
 
 # Rotate radio.log on boot once it passes 50MB — liquidsoap has no size-based
 # rotation and appends forever; boot is the one safe moment (fd not yet held).
@@ -486,12 +486,8 @@ for i in 1 2 3 4 5 6 7 8 9 10; do
 done
 
 echo "broadcast: starting liquidsoap" >&2
-echo "broadcast: WARNING: liquidsoap runs as root for persisted-state UID compatibility; privilege drop is pending" >&2
-# TEMPORARY (re-harden later): run liquidsoap as root instead of dropping to the
-# `liquidsoap` user. The savonet bump 2.2.5 -> 2.4.4 changed that user's uid
-# (10000 -> 100), making persisted state files unwritable. Restore the privilege
-# drop once they are chowned (also revert settings.init.allow_root in radio.liq).
-liquidsoap /etc/liquidsoap/radio.liq &
+# Keep Icecast admin and relay credentials out of the mixer.
+sudo -n -H -u liquidsoap --preserve-env=SUBWAVE_STATE_DIR,SUBWAVE_TELNET_BIND_ADDR,ICECAST_HOST,ICECAST_SOURCE_PASSWORD,TZ,SSL_CERT_FILE,SSL_CERT_DIR,CURL_CA_BUNDLE -- liquidsoap /etc/liquidsoap/radio.liq &
 LIQ_PID=$!
 
 trap 'kill -TERM "$ICECAST_PID" "$LIQ_PID" 2>/dev/null || true' INT TERM

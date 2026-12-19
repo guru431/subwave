@@ -152,6 +152,7 @@ const SHAPES: [addr: string, valid: boolean, why: string][] = [
   ['localhost', false, 'a hostname the old test already dropped'],
   ['10.0.0.0/8', false, 'icecast matches an exact IP; a CIDR never matches'],
   ['1.2.3', false, 'three octets is not a quad'],
+  ['1.2.3.4.', false, 'a trailing dot leaves an empty fifth octet'],
   ['1.2.3.4.5', false, 'five octets is not a quad'],
   ['256.1.1.1', false, 'an octet above 255'],
   ['1..3.4', false, 'an empty octet'],
@@ -287,7 +288,9 @@ for (const s of SUPERVISORS) {
     assert.equal(existsSync(join(dir, 'trusted-proxies.json.tmp')), false);
   });
 
-  test(`${s.name}: the marker is world-READABLE, not world-writable`, () => {
+  test(`${s.name}: the marker is world-READABLE, not world-writable`, {
+    skip: process.platform === 'win32' && 'Windows stat does not expose POSIX group/other permissions',
+  }, () => {
     // The controller reads it as another uid, and nothing else writes it. 666
     // would put a second writer's permission on a single-writer file for no
     const r = render(s.path, s.lib, 'ICECAST_TRUSTED_PROXY_IPS', '172.20.0.100');

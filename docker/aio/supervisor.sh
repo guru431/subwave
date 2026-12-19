@@ -225,6 +225,7 @@ link_liquidsoap_log() {
 	# <state>/logs at their own disk shouldn't have its contents re-owned.
 	chmod 777 "$LIQ_LOG_DIR" 2>/dev/null || true
 	chown liquidsoap:liquidsoap "$LIQ_LOG_DIR" 2>/dev/null || true
+	chown -h liquidsoap:liquidsoap "$LIQ_LOG_DIR/radio.log" 2>/dev/null || true
 }
 
 # Can a file actually be created under $LIQ_LOG_DIR? Runs as root, so it proves
@@ -513,6 +514,7 @@ trusted_proxy_valid() {
 			;;
 	esac
 	# IPv4: exactly four dot-separated decimal octets, each 0-255.
+	case "$addr" in *.) return 1 ;; esac
 	rest=$addr
 	while [ "$n" -lt 4 ]; do
 		case "$rest" in
@@ -735,11 +737,8 @@ run_broadcast() {
 	done
 
 	log "starting liquidsoap"
-	log "WARNING: liquidsoap runs as root for persisted-state UID compatibility; privilege drop is pending"
-	# TEMPORARY (re-harden later): run liquidsoap as root — same reason as
-	# docker/broadcast-entrypoint.sh (the savonet base bump changed the
-	# liquidsoap uid, making persisted state files unwritable).
-	SUBWAVE_TELNET_BIND_ADDR=127.0.0.1 liquidsoap /etc/liquidsoap/radio.liq &
+	# Share only the source credential. Keep AIO control on loopback.
+	SUBWAVE_TELNET_BIND_ADDR=127.0.0.1 sudo -n -H -u liquidsoap --preserve-env=SUBWAVE_STATE_DIR,SUBWAVE_TELNET_BIND_ADDR,ICECAST_HOST,ICECAST_SOURCE_PASSWORD,TZ,SSL_CERT_FILE,SSL_CERT_DIR,CURL_CA_BUNDLE -- liquidsoap /etc/liquidsoap/radio.liq &
 	local lq=$!
 
 	wait -n "$ic" "$lq"

@@ -40,22 +40,24 @@ def ensure_tmp_dir(p) =
   end
 end
 
-np_tmp_dir = ensure_tmp_dir("#{state_dir}/tmp/now-playing")
-queue_read_tmp_dir = ensure_tmp_dir("#{state_dir}/tmp/next-read")
-jingle_tmp_dir = ensure_tmp_dir("#{state_dir}/tmp/jingle")
+# The legacy tmp/ tree may belong to root or an older image UID. Create the
+# new scratch tree as the mixer on the same volume, leaving old files alone.
+np_tmp_dir = ensure_tmp_dir("#{state_dir}/liquidsoap-tmp/now-playing")
+queue_read_tmp_dir = ensure_tmp_dir("#{state_dir}/liquidsoap-tmp/next-read")
+jingle_tmp_dir = ensure_tmp_dir("#{state_dir}/liquidsoap-tmp/jingle")
 # Second dir for the SAME marker file: jingle-playing.json has two writers (the
 # rotate's on_metadata and jingle_now_queue's hook) whose feeds can overlap
 # inside one crossfade, and a shared dir would tear the write.
-jingle_now_tmp_dir = ensure_tmp_dir("#{state_dir}/tmp/jingle-now")
-bed_tmp_dir = ensure_tmp_dir("#{state_dir}/tmp/bed")
-pause_talk_tmp_dir = ensure_tmp_dir("#{state_dir}/tmp/pause-talk")
-pause_voice_accept_tmp_dir = ensure_tmp_dir("#{state_dir}/tmp/pause-voice-accept")
-pause_voice_start_tmp_dir = ensure_tmp_dir("#{state_dir}/tmp/pause-voice-start")
-starve_tmp_dir = ensure_tmp_dir("#{state_dir}/tmp/starve")
+jingle_now_tmp_dir = ensure_tmp_dir("#{state_dir}/liquidsoap-tmp/jingle-now")
+bed_tmp_dir = ensure_tmp_dir("#{state_dir}/liquidsoap-tmp/bed")
+pause_talk_tmp_dir = ensure_tmp_dir("#{state_dir}/liquidsoap-tmp/pause-talk")
+pause_voice_accept_tmp_dir = ensure_tmp_dir("#{state_dir}/liquidsoap-tmp/pause-voice-accept")
+pause_voice_start_tmp_dir = ensure_tmp_dir("#{state_dir}/liquidsoap-tmp/pause-voice-start")
+starve_tmp_dir = ensure_tmp_dir("#{state_dir}/liquidsoap-tmp/starve")
 # One per voice channel, not one for both: they write the SAME marker file, so a
 # shared dir tears when a heavy-duck segment and a talk-over link land together.
-voice_tmp_dir = ensure_tmp_dir("#{state_dir}/tmp/voice")
-intro_tmp_dir = ensure_tmp_dir("#{state_dir}/tmp/intro")
+voice_tmp_dir = ensure_tmp_dir("#{state_dir}/liquidsoap-tmp/voice")
+intro_tmp_dir = ensure_tmp_dir("#{state_dir}/liquidsoap-tmp/intro")
 
 # MUSIC STARVE GUARD (#1300 bug 7) — the latch only; its tick is registered far
 # below, after idle_mode exists. Declared here because the jingles gate reads it
@@ -1675,13 +1677,6 @@ music_meta.on_metadata(synchronous=false, on_meta)
 # 192, not 128: dense brick-walled masters produce audible encode grain at 128.
 # Other mounts are opt-in and an unused mount costs nothing.
 settings.init.force_start := true
-
-# TEMPORARY (re-harden later): the broadcast entrypoint launches liquidsoap as
-# root because the 2.4.4 base image changed the `liquidsoap` user's uid and made
-# the persisted state files unwritable. Without this, liquidsoap refuses to
-# start under a root euid. Revert with docker/broadcast-entrypoint.sh once the
-# state files are re-chowned.
-settings.init.allow_root := true
 
 # Hourly archive path. The `{...}` wrapper makes it a GETTER so strftime re-runs
 # each time output.file reopens; a bare string skips strftime and writes

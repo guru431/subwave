@@ -18,6 +18,21 @@ def shell(code, *args, env=None):
                           env={**os.environ, **(env or {})})
 
 
+@pytest.mark.parametrize("relative", ["docker/broadcast-entrypoint.sh", "docker/aio/supervisor.sh"])
+def test_mixer_runs_unprivileged_with_only_source_credentials(relative):
+    script = (ROOT / relative).read_text(encoding="utf-8")
+    launch, = (line.strip() for line in script.splitlines() if "liquidsoap /etc/liquidsoap/radio.liq" in line)
+    assert "sudo -n -H -u liquidsoap " in launch
+    assert " -E " not in launch
+    kept = set(launch.split("--preserve-env=")[1].split()[0].split(","))
+    assert {"SUBWAVE_STATE_DIR", "ICECAST_HOST", "ICECAST_SOURCE_PASSWORD", "TZ"} <= kept
+    assert kept.isdisjoint({"ICECAST_ADMIN_PASSWORD", "ICECAST_RELAY_PASSWORD"})
+    if "aio" in relative:
+        assert "SUBWAVE_TELNET_BIND_ADDR=127.0.0.1" in launch
+        assert "SUBWAVE_TELNET_BIND_ADDR" in kept
+    assert "settings.init.allow_root := true" not in (ROOT / "liquidsoap/radio.liq").read_text(encoding="utf-8")
+
+
 @pytest.mark.parametrize("relative,flag", [
     ("docker/broadcast-entrypoint.sh", "SUBWAVE_BROADCAST_LIB"),
     pytest.param(
