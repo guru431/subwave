@@ -235,7 +235,8 @@ tar --force-local -xzf "$PART" -C "$WORK/check" ./state/library.db ./room/room.d
 # на CIFS права задаёт монтирование, chmod там бывает пустым или запрещён —
 # доступ к архиву тогда держит приватность самой шары
 chmod 600 "$PART" 2>/dev/null || log "chmod 600 не применился — доступ к архиву определяют права шары"
-mv -f "$PART" "$DEST/$NAME"
+mv -nT "$PART" "$DEST/$NAME"
+[ ! -e "$PART" ] || die "архив с таким временем уже существует: $NAME"
 DONE="$DEST/$NAME"
 log "архив: $DEST/$NAME ($(wc -c < "$DEST/$NAME") байт; state: $n файлов + library.db)"
 

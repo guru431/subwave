@@ -327,7 +327,7 @@ def test_resolve_passes_the_query_through(room):
     assert calls == ["Кино — Звезда"]
 
 
-def test_resolve_failure_is_not_disguised_as_empty(room, monkeypatch):
+def test_resolve_failure_is_not_disguised_as_empty(room, monkeypatch, capsys):
     # «сверка не состоялась» и «в коллекции нет» — разные ответы: второе плеер
     # показывает слушателю, первое означает, что показывать нечего
     base, _, _ = room
@@ -339,7 +339,10 @@ def test_resolve_failure_is_not_disguised_as_empty(room, monkeypatch):
     monkeypatch.setattr(server_mod.subsonic, "resolve", boom)
     code, body = call(base, "/resolve?q=" + urllib.parse.quote("что-нибудь"))
     assert code == 502 and "error" in body
-    assert "5f4dcc3b" not in body["error"] and "a1b2" not in body["error"]
+    log = capsys.readouterr().err
+    assert "room: /resolve: ValueError" in log
+    for value in ("5f4dcc3b", "a1b2"):
+        assert value not in body["error"] and value not in log
 
 
 def test_negative_content_length_is_refused_at_once(room):

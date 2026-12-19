@@ -106,6 +106,17 @@ def _new_archives(dest: Path) -> list[Path]:
 
 
 @pytest.mark.integration
+def test_backup_never_overwrites_same_second(stack):
+    root, dest = stack
+    existing = dest / "station-backup-20260101-120000.tar.gz"
+    existing.write_bytes(b"first")
+    r = _run(["-c", 'date() { echo 20260101-120000; }; source "$1"', "test", str(SCRIPT)],
+             _env(root, dest))
+    assert r.returncode != 0
+    assert existing.read_bytes() == b"first"
+
+
+@pytest.mark.integration
 def test_backup_archives_the_station_and_rotates_only_its_own(stack, tmp_path):
     root, dest = stack
     r = _run([str(SCRIPT)], _env(root, dest, BACKUP_KEEP="2"))

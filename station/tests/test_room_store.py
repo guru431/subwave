@@ -133,6 +133,16 @@ def test_order_is_chronological(store):
     assert [m["text"] for m in store.since(0, 10)] == ["раз", "два"]
 
 
+def test_rate_slides_across_the_second_boundary(store):
+    start = T0 + timedelta(milliseconds=950)
+    store.add("l1", "Аня", "раз", now=start)
+    later = start + timedelta(milliseconds=100)
+    assert store.add("l1", "Аня", "два", now=later, rate=(1, 1)) == "listener"
+    assert store.add("l2", "Боря", "два", now=later, room_rate=(1, 1)) == "room"
+    assert isinstance(store.add("l1", "Аня", "два", now=start + timedelta(seconds=1),
+                                rate=(1, 1), room_rate=(1, 1)), dict)
+
+
 def test_rate_counts_only_this_listener(store):
     store.add("l1", "Аня", "раз", now=T0)
     store.add("l2", "Боря", "два", now=T0)

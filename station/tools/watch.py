@@ -262,7 +262,7 @@ def check(cfg: dict[str, str], now: float, get=fetch,
                      else _http_problem(code, body))
 
     code, body, err = get(station + "/api/state")
-    idle = code == 200 and not err and isinstance(body, dict) and body.get("streamIdle") is True
+    idle = body.get("streamIdle") if code == 200 and not err and isinstance(body, dict) else None
     if err:
         out["air"] = f"/api/state не отвечает ({err})"
     elif code != 200 or not isinstance(body, dict):
@@ -274,6 +274,8 @@ def check(cfg: dict[str, str], now: float, get=fetch,
 
     code, body, err = get(station + "/api/now-playing")
     if isinstance(body, dict):
+        if not isinstance(idle, bool):
+            idle = body.get("streamIdle", (stream_clock or {}).get("idle"))
         body = {**body, "streamIdle": idle}
     out["stream"] = _stream_problem(code, body, err, now, stream_clock)
 

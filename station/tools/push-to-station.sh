@@ -20,7 +20,7 @@ BUNDLE=radio-$ID.bundle
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"; git -C "$REPO" update-ref -d "$REF" 2>/dev/null || true' EXIT
 git -C "$REPO" update-ref "$REF" "$SHA"
-git -C "$REPO" bundle create "$TMP/radio.bundle" --branches --tags "$REF" 2>/dev/null
+git -C "$REPO" bundle create "$TMP/radio.bundle" --branches --tags "$REF"
 scp -q -o BatchMode=yes -P "$SSH_PORT" -i "$SSH_KEY" "$TMP/radio.bundle" "$STATION_SSH:$BUNDLE"
 # Бандл на хосте удаляется при любом исходе: сбой fetch или checkout оставлял его
 # в домашнем каталоге.

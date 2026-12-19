@@ -169,6 +169,17 @@ def test_checks_read_the_real_fields(station):
     assert got["room"].startswith("HTTP 502") and got["api"] is None
 
 
+def test_failed_state_does_not_resume_idle_clock(station):
+    cfg, routes = station
+    routes["/api/state"] = (502, {})
+    routes["/api/now-playing"] = (200, _now_playing(T0 - 7200, 240))
+    clock = {"idle": True}
+    got = watch.check(cfg, T0, stream_clock=clock)
+    assert got["air"] and got["stream"] is None and clock["idle"]
+    routes["/api/now-playing"] = (200, {"streamOnline": False})
+    assert "Icecast" in watch.check(cfg, T0, stream_clock=clock)["stream"]
+
+
 def test_check_reads_idle_from_state_and_still_reports_emergency_loop(station):
     cfg, routes = station
     routes["/api/state"] = (200, {"streamIdle": True, "musicStarved": True})

@@ -414,8 +414,8 @@ def build_handler(store: Store, config: Config):
                 except Exception as e:                       # noqa: BLE001
                     # Плееру важно отличить «в коллекции нет» от «сверка не
                     # состоялась»: первое — ответ, второе — повод не скрывать
-                    # ошибку за пустым списком. Текст исключения — только в
-                    # лог: в нём бывает URL запроса с токеном и солью Subsonic.
+                    # ошибку за пустым списком. Пишем только тип ошибки,
+                    # в сообщении бывает URL с токеном и солью Subsonic.
                     print(f"room: /resolve: {type(e).__name__}", file=sys.stderr, flush=True)
                     self._send(502, {"error": "сверка не удалась"}, headers=public_headers)
             elif path == "/download":

@@ -10,6 +10,17 @@ import pytest
 TOOLS = Path(__file__).resolve().parent.parent / "tts-f5" / "tools"
 
 
+def test_smoke_missing_reference_reports_failure(tmp_path, monkeypatch, capsys):
+    spec = importlib.util.spec_from_file_location("smoke", TOOLS / "smoke.py")
+    smoke = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(smoke)
+    monkeypatch.setattr(smoke, "call", lambda *a, **kw: (200, {
+        "X-TTS-Voice-Used": "ru-host", "X-TTS-Fell-Back": "1"}, b"ok"))
+    monkeypatch.setattr(smoke, "wav_info", lambda data: (24000, 1))
+    assert smoke.main(["--voices", str(tmp_path)]) == 1
+    assert "FAIL clone:" in capsys.readouterr().out
+
+
 def test_speech_check_rejects_short_audio_before_loading_whisper(monkeypatch):
     spec = importlib.util.spec_from_file_location("check_speech_short", TOOLS / "check_speech.py")
     check = importlib.util.module_from_spec(spec)

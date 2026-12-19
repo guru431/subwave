@@ -153,20 +153,22 @@ class Store:
         запроса разом прошли бы проверку оба.
         """
         now = now or datetime.now(timezone.utc)
-        moment = _iso(now)
+        # Дробная часть нужна и в записи, и на границе скользящего окна.
+        now = now.astimezone(timezone.utc)
+        moment = now.isoformat()
         with self.lock:
             if rate is not None:
                 seconds, cap = rate
                 (count,) = self.db.execute(
                     "SELECT COUNT(*) FROM messages WHERE listener_id = ? AND at > ?",
-                    (listener_id, _iso(now - timedelta(seconds=seconds)))).fetchone()
+                    (listener_id, (now - timedelta(seconds=seconds)).isoformat())).fetchone()
                 if count >= cap:
                     return "listener"
             if room_rate is not None:
                 seconds, cap = room_rate
                 (count,) = self.db.execute(
                     "SELECT COUNT(*) FROM messages WHERE at > ?",
-                    (_iso(now - timedelta(seconds=seconds)),)).fetchone()
+                    ((now - timedelta(seconds=seconds)).isoformat(),)).fetchone()
                 if count >= cap:
                     return "room"
             cur = self.db.execute(

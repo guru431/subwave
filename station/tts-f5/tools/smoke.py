@@ -95,8 +95,12 @@ def main(argv=None) -> int:
 
     if not a.no_clone:
         voices = Path(a.voices)
-        ref = (voices / "ru-host.wav").read_bytes()
-        ref_text = (voices / "ru-host.txt").read_text(encoding="utf-8").strip()
+        try:
+            ref = (voices / "ru-host.wav").read_bytes()
+            ref_text = (voices / "ru-host.txt").read_text(encoding="utf-8").strip()
+        except (OSError, UnicodeError) as exc:
+            check("clone", False, str(exc))
+            return 1
         body, hdr = multipart({"text": TEXT, "ref_text": ref_text}, {"ref_audio": ("ref.wav", ref)})
         t0 = time.monotonic()
         status, _, data = call(a.url + "/clone", body, hdr)
