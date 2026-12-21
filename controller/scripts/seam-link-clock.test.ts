@@ -11,6 +11,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { after } from 'node:test';
+import { freezeSessionClock } from './fixtures/session-clock.js';
 
 process.env.STATE_DIR = mkdtempSync(join(tmpdir(), 'subwave-seam-link-clock-'));
 
@@ -42,6 +43,7 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
   }), { status: 200, headers: { 'content-type': 'application/json' } });
 }) as typeof fetch;
 
+freezeSessionClock();
 after(() => { globalThis.fetch = realFetch; });
 
 await settings.update({

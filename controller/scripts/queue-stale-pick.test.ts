@@ -21,6 +21,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { beforeEach } from 'node:test';
+import { freezeSessionClock, pollDelay } from './fixtures/session-clock.js';
 
 process.env.STATE_DIR = mkdtempSync(join(tmpdir(), 'subwave-stale-pick-'));
 process.env.NAVIDROME_URL = 'http://127.0.0.1:9';
@@ -37,6 +38,7 @@ q.persist = () => {};
 q.drainToLiquidsoap = async () => {};
 queue.autoPick = false;
 
+freezeSessionClock();
 const REMAINING_SEC = 60;
 // "Long Player" holds every grid hour; a Default-programming takeover starts
 // ten minutes from now and is the show change.
@@ -191,7 +193,7 @@ test('a pick still being made when a block jumps in is rechecked once it lands',
     };
   };
   queue.runPickCycle({ isAutonomous: true, topUp: true });
-  for (let i = 0; i < 500 && queue.pickerBusy; i++) await new Promise(r => setTimeout(r, 10));
+  for (let i = 0; i < 500 && queue.pickerBusy; i++) await pollDelay(10);
   assert.equal(queue.pickerBusy, false, 'the pick cycle finished');
   assert.ok(queue.djLog.some(e => e.kind === 'ai-pick' && /Title np/.test(e.message)), 'the pick was queued');
   assert.deepEqual(order(), ['x1', 'b1', 'b2'], 'p2 went at the push, np after its own cycle');

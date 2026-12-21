@@ -140,6 +140,43 @@ done
     assert full == contracts | integration
 
 
+def test_fast_loader_keeps_source_urls_and_separates_restart_imports(tmp_path):
+    node = shutil.which("node")
+    modules = TESTS.parent / "node_modules"
+    if not node or not (modules / "esbuild").is_dir():
+        pytest.skip("нужны Node 22 и зависимости контроллера")
+
+    cache = tmp_path / "test cache"
+    cache.mkdir()
+    loader = cache / "controller-fast.mjs"
+    shutil.copyfile(STATION / "tools" / loader.name, loader)
+    (tmp_path / "src").mkdir()
+    (tmp_path / "scripts/fixtures").mkdir(parents=True)
+    (tmp_path / "src/state.ts").write_text(
+        "export const state: object = {}; export const url = import.meta.url;", encoding="utf-8")
+    (tmp_path / "scripts/fixtures/root.ts").write_text(
+        "export { state } from '../../src/state.js';", encoding="utf-8")
+    entry = tmp_path / "scripts/session.test.ts"
+    entry.write_text("""
+import assert from 'node:assert/strict';
+import { state, url } from '../src/state.js';
+import { state as shared } from './fixtures/root.js';
+assert.equal(url, new URL('../src/state.ts', import.meta.url).href);
+assert.equal(shared, state);
+const cold = await import('../src/state.js?boot=1');
+assert.notEqual(cold.state, state);
+assert.equal(cold, await import(new URL('../src/state.js?boot=1', import.meta.url)));
+assert.notEqual(cold, await import(new URL('../src/state.js?boot=2', import.meta.url)));
+""", encoding="utf-8")
+    built = subprocess.run([node, str(loader), str(entry)], cwd=tmp_path, timeout=10,
+                           env={**os.environ, "NODE_PATH": str(modules)}, capture_output=True, text=True)
+    assert built.returncode == 0, built.stderr
+    result = subprocess.run([node, "--import", built.stdout.strip(), "--test", str(entry)],
+                            cwd=tmp_path, timeout=10, capture_output=True, text=True)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert not list((tmp_path / "src").glob("*.js"))
+
+
 def _summary(tmp_path, log: str) -> subprocess.CompletedProcess:
     """Разбор итога из самого скрипта — от проверки TESTS_ENV до конца — над
     подставным выводом прогона (SRC=-, ssh не нужен)."""
@@ -168,9 +205,13 @@ def _log(fail: int, *entries: str, skipped: int = 0, todo: int = 0) -> str:
 # on Windows this takes over one second, so these belong to the full level.
 @pytest.mark.integration
 def test_summary_with_only_known_failures_passes(tmp_path):
-    r = _summary(tmp_path, _log(1, MIRROR, skipped=2, todo=3))
+    # Windows replays of the image use backslashes in both kinds of key.
+    log = _log(3, MIRROR, skipped=2, todo=3)
+    log += "test at scripts\\jingle-play.test.ts:1:1\n✖ scripts\\jingle-play.test.ts (10ms)\n"
+    log += "test at scripts\\analyzer-replicas-compose.test.ts:4:2\n✖ compose fixture (1ms)\n"
+    r = _summary(tmp_path, log)
     assert r.returncode == 0, r.stdout + r.stderr
-    assert "TESTS_RESULT pass=24 fail=0 skip=6" in r.stdout
+    assert "TESTS_RESULT pass=22 fail=0 skip=8" in r.stdout
 
 
 @pytest.mark.integration

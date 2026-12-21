@@ -9,6 +9,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { after } from 'node:test';
+import { freezeSessionClock } from './fixtures/session-clock.js';
 
 const stateDir = mkdtempSync(join(tmpdir(), 'subwave-clock-policy-wiring-'));
 process.env.STATE_DIR = stateDir;
@@ -85,6 +86,7 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
   }), { status: 200, headers: { 'content-type': 'application/json' } });
 }) as typeof fetch;
 
+freezeSessionClock();
 after(() => {
   globalThis.fetch = realFetch;
   library.shutdown();

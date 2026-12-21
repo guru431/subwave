@@ -7,6 +7,7 @@ import { after, beforeEach, test } from 'node:test';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { freezeSessionClock } from './fixtures/session-clock.js';
 
 const root = mkdtempSync(join(tmpdir(), 'subwave-host-speech-queue-'));
 process.env.STATE_DIR = root;
@@ -56,6 +57,10 @@ async function seed(personaId = A.id) {
   session.start(ctx());
 }
 
+// seed() arms the session timer, and earlier queue mutations can already
+// have scheduled a snapshot. Keep both debounces on the same clock.
+const clock = freezeSessionClock();
+
 beforeEach(async () => {
   queue.senderBusy = true;
   queue.upcoming = [];
@@ -71,8 +76,7 @@ beforeEach(async () => {
 
 after(() => {
   queue.senderBusy = false;
-  // Let pending session and queue writes drain before removing the fixture.
-  process.once('exit', () => rmSync(root, { recursive: true, force: true }));
+  rmSync(root, { recursive: true, force: true });
 });
 
 function item(stamp = session.captureHostSpeech()) {
@@ -221,11 +225,12 @@ test('queue.push refuses stale request speech without losing listener provenance
   assert.equal(queue.upcoming[0].introHostSpeech, null);
 });
 
-test('rapid A to B to A saves persist the speech epoch before a queue snapshot can outrun it', async () => {
+test('rapid A to B to A saves persist the speech epoch before a queue snapshot can outrun it', async t => {
   // Let seed()'s ordinary debounced session snapshot land as revision 0, then
   // recreate the reported crash window: queue.json lands at 500 ms while the
   // changed session used to wait 1,000 ms.
-  await new Promise(resolve => setTimeout(resolve, 1_100));
+  clock.tick(1_000);
+  assert.equal(JSON.parse(readFileSync(config.session.currentFile, 'utf8')).hostRevision, 0);
   const originalStamp = session.captureHostSpeech();
   await settings.update({ shows: [show(B.id)] } as never);
   await settings.update({ shows: [show(A.id)] } as never);
@@ -236,8 +241,11 @@ test('rapid A to B to A saves persist the speech epoch before a queue snapshot c
   fresh.track = { id: 'fresh-after-return', title: 'Fresh After Return', artist: 'Artist' };
   fresh.introScript = 'Fresh Host A speech from revision two.';
   queue.upcoming = [fresh];
+  const write = t.mock.method(queue as any, '_writeQueueSnapshot');
   queue.persist();
-  await new Promise(resolve => setTimeout(resolve, 600));
+  clock.tick(500);
+  assert.equal(write.mock.callCount(), 1);
+  await write.mock.calls[0].result; // real atomic write, before the next session timer
 
   const sessionDisk = JSON.parse(readFileSync(config.session.currentFile, 'utf8'));
   const queueDisk = JSON.parse(readFileSync(config.queue.file, 'utf8'));

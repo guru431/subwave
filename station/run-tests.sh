@@ -164,6 +164,7 @@ fi
 name=ctl-tests-$$
 # client-ip запускает `tsx` из PATH, как это делает `npm test`.
 sudo docker run --rm --name "$name" --memory 1500m --memory-swap 1500m \
+  -e "FAST_LOADER=$FAST_LOADER" \
   -e "PATH=$WD/node_modules/.bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
   "${MOUNT[@]}" "${ENV[@]}" -w "$WD" "$IMAGE" sh -c '
     skip=$1; shift
@@ -177,7 +178,13 @@ sudo docker run --rm --name "$name" --memory 1500m --memory-swap 1500m \
     [ -n "$files" ] || { echo "TESTS_ENV ни один файл не подходит под: $*"; exit 2; }
     # Share compiled modules across test processes in this container.
     export NODE_COMPILE_CACHE="$TMPDIR/node-compile-cache"
-    exec node --import tsx --test --test-concurrency=1 --test-reporter=spec \
+    loader=tsx
+    if [ -n "$FAST_LOADER" ]; then
+      printf "%s\n" "$FAST_LOADER" > "$TMPDIR/controller-fast.mjs" || exit 2
+      loader=$(node "$TMPDIR/controller-fast.mjs" $files) || exit 2
+      unset FAST_LOADER
+    fi
+    exec node --import "$loader" --test --test-concurrency=1 --test-reporter=spec \
       --test-timeout=120000 $files' sh "$SKIP" "$@" </dev/null &
 pid=$!
 start=$SECONDS
@@ -200,6 +207,13 @@ done
 wait "$pid"
 EOF
 
+# Send the loader with the runner, so --patch also works with existing images.
+loader=
+if [ "$FAST" -eq 1 ]; then
+  loader=$(<"$HERE/tools/controller-fast.mjs") || exit 2
+fi
+printf -v REMOTE 'FAST_LOADER=%q\n%s' "$loader" "$REMOTE"
+
 out=$(mktemp)
 trap 'rm -f "$out"' EXIT
 # Кавычки вокруг SKIP_FILES — для удалённой оболочки: ssh склеивает аргументы в
@@ -219,10 +233,10 @@ failures() {
   awk -v mode="$1" '
     /^✖ failing tests:/ { on = 1; next }
     !on { next }
-    /^test at / { f = $3; sub(/:[0-9]+:[0-9]+$/, "", f); sub(/.*\//, "", f); next }
+    /^test at / { f = $3; sub(/:[0-9]+:[0-9]+$/, "", f); sub(/.*[\/\\]/, "", f); next }
     /^✖ / {
       t = $0; sub(/^✖ /, "", t); sub(/ \([0-9.]+ms\)$/, "", t)
-      b = t; sub(/.*\//, "", b)
+      b = t; sub(/.*[\/\\]/, "", b)
       key = (b == f) ? f : f " :: " t
       if (mode == "timeout") last = key; else print key
       next

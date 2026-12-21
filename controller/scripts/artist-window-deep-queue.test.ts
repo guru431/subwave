@@ -18,6 +18,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { after, before, mock } from 'node:test';
+import { freezeSessionClock } from './fixtures/session-clock.js';
 
 process.env.STATE_DIR = mkdtempSync(join(tmpdir(), 'subwave-artist-window-deep-queue-'));
 // Pool rescue still runs, but an empty response avoids transport retries.
@@ -37,10 +38,10 @@ const q = queue as any;
 q.persist = () => {};
 const realRun = (pickerAgent as any).run;
 
+freezeSessionClock();
 after(() => {
   mock.restoreAll();
   (pickerAgent as any).run = realRun;
-  if (q._recentPlaysTimer) clearTimeout(q._recentPlaysTimer);
   library.shutdown();
 });
 

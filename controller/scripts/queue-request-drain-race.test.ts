@@ -26,6 +26,7 @@ const settings = await import('../src/settings.js');
 const { queue } = await import('../src/broadcast/queue.js');
 
 (queue as any).persist = () => {};
+queue.persistRecentPlays = () => {};
 (queue as any).verifyPushResolved = async () => {};
 // The auto-DJ is not under test: onTrackStarted must not start a pick.
 queue.autoPick = false;
@@ -37,7 +38,10 @@ await settings.update({ transitions: { pairDrain: false } } as never);
 
 const mixer = new MixerFixture(config.liquidsoap);
 const consumer = setInterval(() => mixer.acceptNext(), 20);
-after(() => clearInterval(consumer));
+after(() => {
+  clearInterval(consumer);
+  mixer.acceptNext();
+});
 
 const track = (id: string) => ({ id, title: `Title ${id}`, artist: `Artist ${id}`, duration: 200, replayGain: null });
 const pick = (id: string, sent = false) => ({
@@ -87,6 +91,7 @@ test('a request pushed while the head is being handed over is not dropped when t
 
   queue.onTrackStarted({ subsonic_id: 'a', title: 'Title a', artist: 'Artist a' } as any);
   assert.deepEqual(order(), ['r'], 'the head airing does not take the request with it');
+  await settled();
 });
 
 test('a track starting drops only the HANDED-OVER items ahead of it', async () => {
@@ -96,4 +101,5 @@ test('a track starting drops only the HANDED-OVER items ahead of it', async () =
   queue.onTrackStarted({ subsonic_id: 'a', title: 'Title a', artist: 'Artist a' } as any);
   assert.deepEqual(order(), ['r', 'b'], 'x was consumed during the downtime; r never left our side');
   assert.equal(queue.current?.track.id, 'a');
+  await settled();
 });

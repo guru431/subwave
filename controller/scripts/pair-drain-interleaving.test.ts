@@ -16,6 +16,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { after, before, mock } from 'node:test';
+import { freezeSessionClock } from './fixtures/session-clock.js';
 
 const stateRoot = mkdtempSync(join(tmpdir(), 'subwave-pair-drain-interleaving-'));
 process.env.STATE_DIR = stateRoot;
@@ -31,11 +32,9 @@ const { queue } = await import('../src/broadcast/queue.js');
 const { pickerAgent, runTrackEvent } = await import('../src/broadcast/dj-agent.js');
 const session = await import('../src/broadcast/session.js');
 
+freezeSessionClock();
 after(() => {
   mock.restoreAll();
-  const q = queue as any;
-  if (q._persistTimer) clearTimeout(q._persistTimer);
-  if (q._recentPlaysTimer) clearTimeout(q._recentPlaysTimer);
   library.shutdown();
   rmSync(stateRoot, { recursive: true, force: true });
 });

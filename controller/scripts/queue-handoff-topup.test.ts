@@ -20,6 +20,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { after, before } from 'node:test';
+import { freezeSessionClock, pollDelay } from './fixtures/session-clock.js';
 
 process.env.STATE_DIR = mkdtempSync(join(tmpdir(), 'subwave-handoff-topup-'));
 process.env.NAVIDROME_URL = 'http://127.0.0.1:9';
@@ -38,6 +39,7 @@ queue.autoPick = false;               // no top-up chain: each test runs one cyc
 
 const realFetch = globalThis.fetch;
 const realRun = (pickerAgent as any).run;
+freezeSessionClock();
 after(() => { globalThis.fetch = realFetch; (pickerAgent as any).run = realRun; });
 
 const track = (id: string, duration = 240) => ({ id, title: `Title ${id}`, artist: `Artist ${id}`, duration });
@@ -79,7 +81,7 @@ async function topUpCycle(upcoming: unknown[]) {
     steps: 1, toolCalls: [], extras: { seen: new Map([[pick.id, pick]]) },
   });
   queue.runPickCycle({ isAutonomous: true, topUp: true });
-  for (let i = 0; i < 500 && queue.pickerBusy; i++) await new Promise(r => setTimeout(r, 10));
+  for (let i = 0; i < 500 && queue.pickerBusy; i++) await pollDelay(10);
   assert.equal(queue.pickerBusy, false, 'the cycle finished');
 }
 

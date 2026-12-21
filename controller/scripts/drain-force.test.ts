@@ -37,7 +37,11 @@ const consumer = setInterval(() => {
   const file = config.liquidsoap.queueFile;
   if (existsSync(file)) rmSync(file, { force: true });
 }, 20);
-after(() => clearInterval(consumer));
+after(() => {
+  clearInterval(consumer);
+  // The last handoff can land between polls. Release its writer too.
+  rmSync(config.liquidsoap.queueFile, { force: true });
+});
 
 const item = (id: string, sent = false) => ({
   // replayGain: null — the loudness lookup would otherwise ask Navidrome.

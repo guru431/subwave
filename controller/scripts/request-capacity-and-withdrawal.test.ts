@@ -4,6 +4,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
+import { pollDelay } from './fixtures/session-clock.js';
 
 const dir = mkdtempSync(join(tmpdir(), 'subwave-request-capacity-'));
 process.env.STATE_DIR = dir;
@@ -20,7 +21,7 @@ const { router } = await import('../src/routes/request.js');
 const fetchHttp = globalThis.fetch;
 
 test('acceptance reserves capacity, and a private withdrawal frees only its own queued slot', async t => {
-  t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-11-18T12:00:00Z') });
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: new Date('2026-11-18T12:00:00Z') });
   t.mock.method(queue, 'persist', () => {});
   t.mock.method(queue, 'drainToLiquidsoap', async () => {});
   await settings.update({
@@ -69,7 +70,7 @@ test('acceptance reserves capacity, and a private withdrawal frees only its own 
       const response = await receipt(id);
       const body = await response.json() as { phase: string; canCancel?: boolean };
       if (body.phase !== 'accepted' && body.phase !== 'searching') return body;
-      await new Promise(resolve => setTimeout(resolve, 10));
+      await pollDelay(10);
     }
     assert.fail('request did not resolve');
   }

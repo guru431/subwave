@@ -14,6 +14,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { after } from 'node:test';
+import { freezeSessionClock, pollDelay } from './fixtures/session-clock.js';
 
 const stateDir = mkdtempSync(join(tmpdir(), 'subwave-request-position-'));
 process.env.STATE_DIR = stateDir;
@@ -115,6 +116,7 @@ const server = app.listen(0, '127.0.0.1');
 await new Promise(resolve => server.once('listening', resolve));
 const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 
+freezeSessionClock();
 after(() => {
   server.close();
   globalThis.fetch = realFetch;
@@ -135,7 +137,7 @@ async function request(text: string) {
   for (let i = 0; i < 100; i++) {
     const status = await (await realFetch(`${base}/request/${id}`)).json() as any;
     if (status.status !== 'pending') return status;
-    await new Promise(resolve => setTimeout(resolve, 50));
+    await pollDelay(50);
   }
   throw new Error('request never resolved');
 }
