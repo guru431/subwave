@@ -362,6 +362,47 @@ def test_orchestrator_measures_first_and_applies_second():
     assert seen[1][1:3] == ["-p", "2222"]
 
 
+@pytest.mark.parametrize("failed", [False, True])
+def test_shared_cache_round_trip_and_cleanup(tmp_path, failed):
+    store = tmp_path / "archive" / "loudness.json"
+    store.parent.mkdir()
+    store.write_bytes(b'{"tracks":{"old":{}}}')
+    work_share = tmp_path / "work"
+    work_share.mkdir()
+    config = {**CFG, "LOUDNESS_CACHE_STORE": str(store),
+              "LOUDNESS_GPU_WORK_SHARE": str(work_share)}
+    updated = b'{"tracks":{"new":{}}}'
+    applied = []
+
+    def runner(cmd, timeout=None, ok_codes=(0,)):
+        if "measure.py --root" in cmd[-1]:
+            work, = work_share.iterdir()
+            assert work.name in cmd[-1]
+            assert (work / "measure.py").is_file()
+            assert (work / store.name).read_bytes() == store.read_bytes()
+            (work / store.name).write_bytes(updated)
+            if failed:
+                raise SystemExit("measure failed")
+            return '{"files":1}'
+        if "sqlite3" in cmd[-1]:
+            return SQLITE_JSON
+        if cmd[-1].endswith(":/srv/radio/loudness/loudness.json"):
+            applied.append(Path(cmd[-2]).read_bytes())
+        if cmd[-1].startswith("sudo python3"):
+            return '{"tracks":1}'
+        return ""
+
+    if failed:
+        with pytest.raises(SystemExit, match="measure failed"):
+            run_mod.run(config, runner=runner)
+    else:
+        assert run_mod.run(config, runner=runner) == ({"files": 1}, {"tracks": 1})
+    assert list(work_share.iterdir()) == []
+    assert list(store.parent.iterdir()) == [store]
+    assert store.read_bytes() == (b'{"tracks":{"old":{}}}' if failed else updated)
+    assert applied == ([] if failed else [updated])
+
+
 # --- частичный обход: замеры записываются, ошибка не глотается ---------------
 #
 # Любая ошибка обхода (недоступная ветвь, файл исчез между os.walk и stat) давала
