@@ -119,7 +119,9 @@ def test_backup_never_overwrites_same_second(stack):
 @pytest.mark.integration
 def test_backup_archives_the_station_and_rotates_only_its_own(stack, tmp_path):
     root, dest = stack
-    r = _run([str(SCRIPT)], _env(root, dest, BACKUP_KEEP="2"))
+    env = _env(root, dest)
+    env.pop("BACKUP_KEEP", None)
+    r = _run([str(SCRIPT)], env)
     assert r.returncode == 0, r.stdout + r.stderr
     new = _new_archives(dest)
     assert len(new) == 1
@@ -142,7 +144,7 @@ def test_backup_archives_the_station_and_rotates_only_its_own(stack, tmp_path):
     finally:
         conn.close()
     left = {p.name for p in dest.iterdir()}
-    # своих хранится KEEP=2: новый и самый свежий из старых
+    # По умолчанию остаются новый архив и самый свежий из старых.
     assert OWN_OLD[2] in left and OWN_OLD[0] not in left and OWN_OLD[1] not in left
     # чужое не тронуто — удалять можно только записанное самим
     assert set(FOREIGN) <= left

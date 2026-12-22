@@ -40,8 +40,11 @@ def extract(archive: Path, target: Path) -> Path:
 
     with tarfile.open(archive, "r:gz") as source:
         for entry in source:
+            if entry.isdir() and entry.name in {".", "./"}:
+                continue
             path = target_for(target, entry.name)
-            if entry.isdir():
+            # Nightly stack archives carry the protected environment as a symlink.
+            if entry.isdir() or (entry.issym() and entry.name in {".env", "./.env"}):
                 continue
             if not entry.isfile():
                 raise ValueError(f"Unsupported archive entry: {entry.name}")

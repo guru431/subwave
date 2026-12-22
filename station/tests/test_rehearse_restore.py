@@ -5,6 +5,8 @@ import tarfile
 import zipfile
 from pathlib import Path
 
+import pytest
+
 from tools import rehearse_restore
 
 
@@ -44,17 +46,30 @@ def test_offline_zip_inventory_compares_schedule_and_identifies_missing_media(tm
     assert (current / "settings.json").read_bytes() == original
 
 
-def test_tar_profiles_follow_the_restored_active_pointer(tmp_path, capsys):
+@pytest.mark.parametrize("nightly", [False, True])
+def test_tar_profiles_follow_the_restored_active_pointer(tmp_path, capsys, nightly):
     archive = tmp_path / "station.tar.gz"
     with tarfile.open(archive, "w:gz") as backup:
+        if nightly:
+            root = tarfile.TarInfo(".")
+            root.type = tarfile.DIRTYPE
+            backup.addfile(root)
         for name, body in [
             ("./state/stations/active.json", b'{"activeId":"night"}'),
             ("./state/stations/night/station.json", b'{"name":"Night station"}'),
-            ("./.env", b"secret=placeholder"),
         ]:
             member = tarfile.TarInfo(name)
             member.size = len(body)
             backup.addfile(member, io.BytesIO(body))
+        env = tarfile.TarInfo("./.env")
+        if nightly:
+            env.type = tarfile.SYMTYPE
+            env.linkname = "/etc/subwave/subwave.env"
+            backup.addfile(env)
+        else:
+            body = b"secret=placeholder"
+            env.size = len(body)
+            backup.addfile(env, io.BytesIO(body))
     assert rehearse_restore.main([str(archive)]) == 0
     output = capsys.readouterr().out
     result = json.loads(output)["restored"]

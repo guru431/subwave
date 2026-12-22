@@ -17,8 +17,7 @@
 #   BACKUP_STACK_DIR  каталог стека: .env, state/, room/
 #   BACKUP_DEST_DIR   каталог архивов — приватная часть шары; должен уже быть:
 #                     не смонтированная шара не подменяется локальным диском
-#   BACKUP_KEEP       сколько последних архивов хранить (14 — при ежедневном
-#                     запуске две недели)
+#   BACKUP_KEEP       сколько последних ручных архивов хранить (по умолчанию 2)
 #   BACKUP_PYTHON     python3 по умолчанию — снимок SQLite и проверка целостности
 #
 # Архив — station-backup-YYYYMMDD-HHMMSS.tar.gz, пути внутри — от каталога стека
@@ -34,7 +33,7 @@ if [ "${1:-}" = "--remote" ]; then
   done
   vars="BACKUP_STACK_DIR=$(printf %q "$BACKUP_STACK_DIR")"
   vars="$vars BACKUP_DEST_DIR=$(printf %q "$BACKUP_DEST_DIR")"
-  vars="$vars BACKUP_KEEP=$(printf %q "${BACKUP_KEEP:-14}")"
+  vars="$vars BACKUP_KEEP=$(printf %q "${BACKUP_KEEP:-2}")"
   if [ -n "${BACKUP_PYTHON:-}" ]; then
     vars="$vars BACKUP_PYTHON=$(printf %q "$BACKUP_PYTHON")"
   fi
@@ -52,7 +51,7 @@ die() { log "ОШИБКА: $*" >&2; exit 1; }
 
 STACK=${BACKUP_STACK_DIR:-}
 DEST=${BACKUP_DEST_DIR:-}
-KEEP=${BACKUP_KEEP:-14}
+KEEP=${BACKUP_KEEP:-2}
 PY=${BACKUP_PYTHON:-python3}
 [ -n "$STACK" ] || die "не задан BACKUP_STACK_DIR (каталог стека: .env, state/, room/)"
 [ -n "$DEST" ] || die "не задан BACKUP_DEST_DIR (каталог архивов на шаре)"
