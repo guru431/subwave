@@ -1,7 +1,7 @@
 // Library-wide counts for the admin dashboard, cached because the aggregate scan
 // is the most expensive read in this module.
 
-import { SQL_HAS_MOODS, getDbNonce, requireDb } from './handle.js';
+import { SQL_HAS_MOODS, SQL_MOODS, getDbNonce, requireDb } from './handle.js';
 import type { LibraryStats } from './types.js';
 
 // ~7 full-table scans, polled from several admin pages; uncached it blocks
@@ -90,7 +90,7 @@ function computeStats(): LibraryStats {
   const byMood: Record<string, number> = {};
   for (const r of d
     .prepare(
-      `SELECT value AS mood, COUNT(*) AS n FROM tracks, json_each(tracks.moods)
+      `SELECT value AS mood, COUNT(*) AS n FROM tracks, json_each(${SQL_MOODS})
        WHERE ${SQL_HAS_MOODS} GROUP BY value`,
     )
     .all() as Array<{ mood: string; n: number }>) {

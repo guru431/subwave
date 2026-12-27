@@ -29,8 +29,11 @@ export const AUDIO_EMBEDDING_DIM = 512;
 // A track is "tagged" only with at least one mood. '[]' is written by the legacy
 // migration, by the tagger on an empty LLM answer and by analysis-only rows, so
 // `moods IS NOT NULL` alone would count those. Gate on a non-empty array.
-export const SQL_HAS_MOODS = `moods IS NOT NULL AND json_array_length(moods) > 0`;
-export const SQL_NO_MOODS = `(moods IS NULL OR json_array_length(moods) = 0)`;
+// Give JSON functions valid input even on a torn row. SQLite also returns
+// length zero for valid JSON values that aren't arrays.
+export const SQL_MOODS = `CASE WHEN json_valid(moods) THEN moods ELSE '[]' END`;
+export const SQL_HAS_MOODS = `json_array_length(${SQL_MOODS}) > 0`;
+export const SQL_NO_MOODS = `json_array_length(${SQL_MOODS}) = 0`;
 
 // A torn JSON document must stay eligible for analysis. CASE guards json_type
 // and json_array_length, which otherwise abort the entire query on bad JSON.

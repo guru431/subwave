@@ -322,6 +322,20 @@ function bedItem() {
   return queued;
 }
 
+test('a broken bed registry keeps the track and its speech available without a bed', { timeout: 5000 }, async (t) => {
+  await settings.update({ beds: { enabled: true, thresholdSec: 1 } } as never);
+  const queued = bedItem();
+  queue.upcoming = [queued];
+  const meta = join(root, 'beds.json');
+  writeFileSync(meta, '{"items":');
+  t.after(() => rmSync(meta, { force: true }));
+  await queue.maybePushBed(queued);
+  assert.match(queue.djLog[0].message, /Bed push failed: .*beds\.json/);
+  assert.equal(queue.upcoming[0], queued);
+  assert.notEqual(queued.bedded, true);
+  assert.ok(queued.introScript);
+});
+
 test('a host save during bed lookup prevents the obsolete bed from being committed', async () => {
   await settings.update({ beds: { enabled: true, thresholdSec: 1 } } as never);
   const queued = bedItem();

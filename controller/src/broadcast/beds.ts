@@ -54,18 +54,31 @@ const DEFAULT_BEDS = [
 ];
 
 async function loadMeta(): Promise<any> {
-  // A legacy sidecar may carry a `retired` array; deliberately not read back.
+  // Only a fresh install has an empty registry. A failed read must stop
+  // mutations before they replace the last good copy or touch the audio.
+  let raw: string;
   try {
-    const m = JSON.parse(await readFile(META, 'utf8'));
-    return { items: m.items || {} };
-  } catch {
-    return { items: {} };
+    raw = await readFile(META, 'utf8');
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return { items: {} };
+    throw err;
   }
+  let items;
+  try {
+    items = JSON.parse(raw)?.items;
+  } catch (err) {
+    throw new Error('Invalid JSON in beds.json', { cause: err });
+  }
+  if (!items || typeof items !== 'object' || Array.isArray(items)) {
+    throw new Error('Invalid beds.json: expected an items object');
+  }
+  // A legacy sidecar may carry a `retired` array; deliberately not read back.
+  return { items };
 }
 
 async function saveMeta(meta: any) {
   // Atomic: the drain path reads this sidecar at track transitions concurrently
-  // with admin saves, and a torn write reads as an empty library.
+  // with admin saves.
   await writeFileAtomic(META, JSON.stringify(meta, null, 2));
 }
 

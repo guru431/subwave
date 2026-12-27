@@ -1,7 +1,7 @@
 // The admin library browse panel's filter query and the Observatory's
 // wide-row projection.
 
-import { SQL_HAS_MOODS, SQL_VOCAL_RANGES, requireDb } from './handle.js';
+import { SQL_HAS_MOODS, SQL_MOODS, SQL_VOCAL_RANGES, requireDb } from './handle.js';
 import type { FilterOpts, TrackRecord, TrackRow } from './types.js';
 import { parsePaceSpans, rowToTrack, safeParseArray } from './rows.js';
 
@@ -23,7 +23,7 @@ export function filter(opts: FilterOpts = {}): { total: number; rows: TrackRecor
   if (moods.length) {
     const placeholders = moods.map(() => '?').join(', ');
     where.push(
-      `EXISTS (SELECT 1 FROM json_each(tracks.moods) WHERE value IN (${placeholders}))`,
+      `EXISTS (SELECT 1 FROM json_each(${SQL_MOODS}) WHERE value IN (${placeholders}))`,
     );
     params.push(...moods);
   }

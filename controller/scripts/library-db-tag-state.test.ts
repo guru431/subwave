@@ -87,3 +87,21 @@ test('tagged statistics exclude uncertain rows', () => {
   assert.deepEqual(stats.byGenre, { 'Tagged Genre': 1 });
   assert.deepEqual(stats.bySource, { llm: 1 });
 });
+
+test('a damaged or non-array mood field stays eligible for tagging without breaking the library', { timeout: 5000 }, () => {
+  const update = db.requireDb().prepare("UPDATE tracks SET moods = ? WHERE id = 'empty-moods'");
+  try {
+    for (const value of ['["calm"', '{"mood":"calm"}', '"calm"', 'null']) {
+      update.run(value);
+      db.invalidateStats();
+      assert.equal(db.hasTags('empty-moods'), false);
+      assert.deepEqual(db.untaggedIds().sort(), ['empty-moods', 'null-moods']);
+      assert.deepEqual(db.allTaggedIds(), ['tagged']);
+      assert.deepEqual(db.filter({ moods: ['calm'] }).rows.map(row => row.id), ['tagged']);
+      assert.deepEqual(db.stats().byMood, { calm: 1 });
+    }
+  } finally {
+    update.run('[]');
+    db.invalidateStats();
+  }
+});
