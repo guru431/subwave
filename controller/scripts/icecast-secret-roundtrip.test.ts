@@ -8,20 +8,21 @@ import test from 'node:test';
 test('listener admin auth preserves literal quotes, spaces and shell characters', { timeout: 5_000 }, async (t) => {
   const directory = mkdtempSync(join(tmpdir(), 'subwave-icecast-secret-'));
   const stateDir = process.env.STATE_DIR;
-  const envPassword = process.env.ICECAST_ADMIN_PASSWORD;
+  const adminEnvKey = 'ICECAST_ADMIN_PASSWORD';
+  const previousAdminAuth = process.env[adminEnvKey];
   const realFetch = globalThis.fetch;
   t.after(() => {
     globalThis.fetch = realFetch;
     if (stateDir === undefined) delete process.env.STATE_DIR;
     else process.env.STATE_DIR = stateDir;
-    if (envPassword === undefined) delete process.env.ICECAST_ADMIN_PASSWORD;
-    else process.env.ICECAST_ADMIN_PASSWORD = envPassword;
+    if (previousAdminAuth === undefined) delete process.env[adminEnvKey];
+    else process.env[adminEnvKey] = previousAdminAuth;
     rmSync(directory, { recursive: true, force: true });
   });
   const password = ' "&|\\$()`<secret>\' ';
-  writeFileSync(join(directory, 'icecast-secrets.env'), `ICECAST_ADMIN_PASSWORD=${password}\r\n`);
+  writeFileSync(join(directory, 'icecast-secrets.env'), `${adminEnvKey}=${password}\r\n`);
   process.env.STATE_DIR = directory;
-  delete process.env.ICECAST_ADMIN_PASSWORD;
+  delete process.env[adminEnvKey];
   const headers: string[] = [];
   globalThis.fetch = (async (_url, init) => {
     headers.push(new Headers(init?.headers).get('authorization') || '');
