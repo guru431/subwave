@@ -81,8 +81,9 @@ try {
     ].join('\n'),
   );
 
-  const out = execFileSync('tsx', [childScript], {
+  const out = execFileSync(process.execPath, ['--import', 'tsx', childScript], {
     encoding: 'utf8',
+    timeout: 10000,
     env: { ...process.env, TRUST_CF_CONNECTING_IP: '1' },
   });
 

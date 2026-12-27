@@ -14,13 +14,18 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync, readFileSync, lstatSync, existsSync, openSync, closeSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, dirname } from 'node:path';
+import { delimiter, join, dirname } from 'node:path';
+import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const SUPERVISOR = join(here, '..', '..', 'docker', 'aio', 'supervisor.sh');
 
 assert.ok(existsSync(SUPERVISOR), `supervisor.sh not found at ${SUPERVISOR}`);
+
+const needsSymlinks = {
+  skip: process.platform === 'win32' && 'Requires POSIX symlinks: Git Bash ln -s can copy the target instead',
+};
 
 // Drive link_liquidsoap_log() against a scratch STATE_ROOT / log dir by
 // sourcing the supervisor in library mode. Returns its stderr (the log lines).
@@ -83,7 +88,7 @@ function scratch(): Scratch {
 // <state>/logs -> /var/log/liquidsoap, which #1196 then linked back at
 // <state>/logs. Pre-fix this produced the ELOOP crash loop; the linker must
 // now break the cycle and leave an openable path.
-{
+test('aio-log-link: repair a symlink cycle and keep radio.log openable', needsSymlinks, () => {
   const { stateRoot, liqLogDir } = scratch();
   symlinkSync(liqLogDir, join(stateRoot, 'logs')); // the host-side half
 
@@ -106,11 +111,11 @@ function scratch(): Scratch {
     'ELOOP cycle: the broken state-side link must be replaced by a real directory',
   );
   assert.match(out, /broken symlink/, 'ELOOP cycle: the repair should be logged');
-}
+});
 
 // Writing through the in-container path must land in the state dir, which is
 // the whole point of #1196 (routes/debug.ts tails <stateRoot>/logs/radio.log).
-{
+test('aio-log-link: persist writes after cycle repair', needsSymlinks, () => {
   const { stateRoot, liqLogDir } = scratch();
   symlinkSync(liqLogDir, join(stateRoot, 'logs'));
   symlinkSync(join(stateRoot, 'logs'), liqLogDir);
@@ -123,10 +128,10 @@ function scratch(): Scratch {
     'on air\n',
     'ELOOP cycle: after repair the log must still persist into the state dir',
   );
-}
+});
 
 // Neither path exists yet: link the container path at the state dir.
-{
+test('aio-log-link: link a fresh install to the state directory', needsSymlinks, () => {
   const { stateRoot, liqLogDir } = scratch();
 
   runLinker(stateRoot, liqLogDir);
@@ -141,11 +146,11 @@ function scratch(): Scratch {
     existsSync(join(stateRoot, 'logs', 'radio.log')),
     'fresh install: writes must persist into the state dir',
   );
-}
+});
 
 // Pre-#1196 images left a plain directory at /var/log/liquidsoap, possibly
 // with a radio.log already in it. It gets replaced by the link.
-{
+test('aio-log-link: replace the old container directory on upgrade', needsSymlinks, () => {
   const { stateRoot, liqLogDir } = scratch();
   mkdirSync(liqLogDir, { recursive: true });
   writeFileSync(join(liqLogDir, 'radio.log'), 'old\n');
@@ -157,12 +162,12 @@ function scratch(): Scratch {
     lstatSync(liqLogDir).isSymbolicLink(),
     'upgrade: a plain in-container dir should be replaced by the state-dir link',
   );
-}
+});
 
 // The supervisor calls this on every boot; repeat runs must not degrade the
 // result or nest a link inside the previous one (`ln -s` without -n plants
 // the new link INSIDE a link-to-directory).
-{
+test('aio-log-link: repeated boots keep the path openable without nesting logs', () => {
   const { stateRoot, liqLogDir } = scratch();
 
   for (let i = 0; i < 3; i++) runLinker(stateRoot, liqLogDir);
@@ -172,11 +177,11 @@ function scratch(): Scratch {
     !existsSync(join(stateRoot, 'logs', 'logs')),
     'idempotence: must not nest a logs/ link inside the target',
   );
-}
+});
 
 // <state>/logs pointing at nothing yields ENOENT rather than ELOOP, but it is
 // the same class of fault and heals the same way.
-{
+test('aio-log-link: replace a dangling link', needsSymlinks, () => {
   const { root, stateRoot, liqLogDir } = scratch();
   symlinkSync(join(root, 'nowhere'), join(stateRoot, 'logs'));
 
@@ -187,12 +192,12 @@ function scratch(): Scratch {
     !lstatSync(join(stateRoot, 'logs')).isSymbolicLink(),
     'dangling link: must be replaced by a real directory',
   );
-}
+});
 
 // A <state>/logs symlink that resolves to a real directory elsewhere is an
 // operator parking logs on another disk. Healing that would be destructive, so
 // only BROKEN links get replaced.
-{
+test('aio-log-link: preserve a link to another disk', needsSymlinks, () => {
   const { root, stateRoot, liqLogDir } = scratch();
   const elsewhere = join(root, 'mnt', 'big-disk', 'logs');
   mkdirSync(elsewhere, { recursive: true });
@@ -210,12 +215,12 @@ function scratch(): Scratch {
     existsSync(join(elsewhere, 'radio.log')),
     'operator link: writes must follow it to the operator’s directory',
   );
-}
+});
 
 // If the state dir cannot host logs/ at all (here: a regular FILE sits where
 // the directory belongs, so mkdir fails), the linker must NOT leave liquidsoap
 // with an unopenable path. Persistence is sacrificed, the station is not.
-{
+test('aio-log-link: fall back to local logs if the state path is a file', () => {
   const { stateRoot, liqLogDir } = scratch();
   writeFileSync(join(stateRoot, 'logs'), 'not a directory');
 
@@ -230,7 +235,7 @@ function scratch(): Scratch {
     'fallback: the container path should be a plain local directory',
   );
   assert.match(out, /WARNING/, 'fallback: the degraded mode must be logged loudly');
-}
+});
 
 // The split stack's `${STATE_DIR}/logs:/var/log/liquidsoap` mapping copied
 // into an AIO `docker run`. The mounted dir must be used as-is, and — the
@@ -240,7 +245,7 @@ function scratch(): Scratch {
 // on every boot. A real mount needs root, so mountpoint(1) is stubbed via
 // PATH; the on-disk shape (a real, non-symlink dir) is exactly what the
 // supervisor sees over a bind mount.
-{
+test('aio-log-link: keep the mounted directory and its history', () => {
   const { root, stateRoot, liqLogDir } = scratch();
   mkdirSync(liqLogDir, { recursive: true });
   writeFileSync(join(liqLogDir, 'radio.log'), 'operator history\n');
@@ -256,7 +261,7 @@ function scratch(): Scratch {
   );
 
   const out = runLinker(stateRoot, liqLogDir, {
-    PATH: `${stubBin}:${process.env.PATH ?? ''}`,
+    PATH: `${stubBin}${delimiter}${process.env.PATH ?? ''}`,
     SUBWAVE_TEST_MOUNTPOINT: liqLogDir,
   });
 
@@ -271,7 +276,7 @@ function scratch(): Scratch {
     'bind mount: existing log history must NOT be wiped by the bootstrap',
   );
   assert.match(out, /is a mountpoint — leaving it/, 'bind mount: the decision should be logged');
-}
+});
 
 // The reporter's state dir carries logs -> /var/log/liquidsoap (their
 // workaround for the pre-#1196 missing-radio.log bug), and a FRESH fixed
@@ -282,7 +287,7 @@ function scratch(): Scratch {
 // Step 1b must instead spot that the link resolves into $LIQ_LOG_DIR and
 // replace it, ending in the fully-healed shape: real state dir, container
 // path linked at it, writes persisting.
-{
+test('aio-log-link: break a cycle before replacing the container directory', needsSymlinks, () => {
   const { stateRoot, liqLogDir } = scratch();
   mkdirSync(liqLogDir, { recursive: true });
   symlinkSync(liqLogDir, join(stateRoot, 'logs')); // resolves — not "broken"
@@ -305,6 +310,4 @@ function scratch(): Scratch {
     'cycle half: persistence must survive the heal — fallback mode would lose it',
   );
   assert.match(out, /cycle half/, 'cycle half: the repair should be logged');
-}
-
-console.log('aio-log-link: all assertions passed');
+});

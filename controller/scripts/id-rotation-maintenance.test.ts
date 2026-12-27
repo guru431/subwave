@@ -5,7 +5,7 @@ import { createServer, type ServerResponse } from 'node:http';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import test from 'node:test';
 
 const OLD = 'KhehcqGKwAIL6Ux3Ah0yDC';
@@ -88,7 +88,7 @@ async function scenario(mode: string): Promise<void> {
   process.env.LIQUIDSOAP_PORT = '1';
   // Both controller and real maintenance worker deny external HTTP. MusicBrainz
   // goes to a deliberately held local response, not a sleep or the live service.
-  const preload = join(state, 'network.mjs');
+  const preload = pathToFileURL(join(state, 'network.mjs'));
   writeFileSync(preload, `
 const request = globalThis.fetch;
 globalThis.fetch = (input, init) => {
@@ -98,12 +98,12 @@ globalThis.fetch = (input, init) => {
   return request(input, init);
 };
 `);
-  await import(preload);
+  await import(preload.href);
   const spawn = cp.spawn;
   cp.spawn = ((command, args, opts) => {
     if (command === 'npx' && opts?.cwd === '/app') {
-      return spawn(process.execPath, ['--import', 'tsx', '--import', preload, ...args!.slice(1)],
-        { ...opts, cwd: controller });
+      return spawn(process.execPath, ['--import', 'tsx', '--import', preload.href, ...args!.slice(1)],
+        { ...opts, cwd: controller, windowsHide: true });
     }
     return spawn(command, args, opts);
   }) as typeof cp.spawn;
@@ -116,7 +116,7 @@ globalThis.fetch = (input, init) => {
   for (const id of [OLD, OLD_B]) {
     db.upsertTrackMeta(id, { title: id === OLD ? 'Memory Bank' : 'Song B', artist: 'Jethro Tull' });
     db.upsertTrackTags(id, { moods: ['warm'], energy: 'medium', source: 'manual', confidence: 1 });
-    db.upsertTrackVector(id, [1, 2, 3, 4, 5, 6, 7, 8]);
+    db.upsertTrackVector(id, [1, 2, 3, 4, 5, 6, 7, 8], null);
   }
   const playlist = await import('../src/music/show-playlist.js');
   if (mode === 'inflight') {

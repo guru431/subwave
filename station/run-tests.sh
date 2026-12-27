@@ -74,9 +74,7 @@ KNOWN=(
   # Эталон — чистый v1.17.0: файлы сняты прогоном в образе 2026-10-05, точные
   # имена вместо «:: *» — 2026-10-09 эмуляцией образа на рабочей машине (только
   # то, что копирует Dockerfile.controller) и чтением самих тестов: падают ровно
-  # те test(), что читают названные каталоги. settings-talk-placement-route на
-  # Windows падает ещё и целиком (EBUSY при удалении library.db) — в образе
-  # Linux этого нет, имена сняты по коду.
+  # те test(), что читают названные каталоги.
   #
   # Файл целиком: падает код модуля на верхнем уровне (импорт web/, чтение
   # docker/ или radio.liq). test(), объявленные до места падения, идут и
@@ -129,13 +127,13 @@ KNOWN=(
 # Не запускаются вовсе: нагрузочный тест сеет 200 тыс. треков в базу на 820 МБ
 # и идёт дольше двух минут — хосту станции такой прогон не по карману.
 SKIP_FILES="observatory-scale.test.ts"
-# CLI rejection, local-worker lifecycle, state bootstrap and ID migration
+# CLI rejection, worker and server startup, state bootstrap and ID migration
 # exercise repeated child launches and real filesystem operations.
 # The SDK deadline and catalogue walk exercise real HTTP servers. Keep the
 # deadline/retry and coverage contracts in llm-pure and library-coverage.
 # The Python bridge spawns 11 suites and can install NumPy. The controller's
 # analyzer probes are covered daily by analyzer-backend-cache.
-INTEGRATION_FILES="analyze-cli.test.ts analyzer-local-start.test.ts analyzer-python.test.ts generation-agent.test.ts generation-http.test.ts id-rotation-recovery.test.ts id-rotation-write-order.test.ts library-coverage-e2e.test.ts state-bootstrap.test.ts"
+INTEGRATION_FILES="analyze-cli.test.ts analyzer-local-start.test.ts analyzer-python.test.ts generation-agent.test.ts generation-http.test.ts id-rotation-maintenance.test.ts id-rotation-recovery.test.ts id-rotation-write-order.test.ts library-coverage-e2e.test.ts startup-readiness.test.ts state-bootstrap.test.ts"
 if [ "$FAST" -eq 1 ]; then SKIP_FILES="$SKIP_FILES $INTEGRATION_FILES"; fi
 
 # Удалённая часть: docker run со сторожем памяти и потолком времени.
@@ -163,7 +161,7 @@ else
   ENV=(-e STATE_DIR=/sw/.tmp/state -e TMPDIR=/sw/.tmp); WD=/sw/controller
 fi
 name=ctl-tests-$$
-# client-ip запускает `tsx` из PATH, как это делает `npm test`.
+# Как и в npm test, локальные инструменты пакета доступны через PATH.
 sudo docker run --rm --name "$name" --memory 1500m --memory-swap 1500m \
   -e "FAST_LOADER=$FAST_LOADER" \
   -e "PATH=$WD/node_modules/.bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \

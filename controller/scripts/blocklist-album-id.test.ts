@@ -100,5 +100,6 @@ test('an artist block matches by id through a credit the name fallback cannot no
 });
 
 test.after(() => {
+  library.shutdown();
   rmSync(stateDir, { recursive: true, force: true });
 });

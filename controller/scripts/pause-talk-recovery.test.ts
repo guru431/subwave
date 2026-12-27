@@ -4,25 +4,20 @@
 // has actually joined the serialised say queue.
 
 import assert from 'node:assert/strict';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import childProcess from 'node:child_process';
+import { EventEmitter } from 'node:events';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import test from 'node:test';
+import { PassThrough } from 'node:stream';
+import test, { type TestContext } from 'node:test';
+import { freezeSessionClock, pollDelay } from './fixtures/session-clock.js';
 
 const root = mkdtempSync(join(tmpdir(), 'subwave-pause-recovery-'));
 process.env.STATE_DIR = root;
-const fakePiper = join(root, 'fake-piper.sh');
-const fakePiperWav = join(root, 'fake-piper.wav');
-writeFileSync(fakePiper, `#!/bin/sh
-while [ "$#" -gt 0 ]; do
-  if [ "$1" = "--output_file" ]; then cp "$FAKE_PIPER_WAV" "$2"; exit 0; fi
-  shift
-done
-exit 2
-`);
-chmodSync(fakePiper, 0o755);
-process.env.PIPER_BIN = fakePiper;
-process.env.FAKE_PIPER_WAV = fakePiperWav;
+process.env.PIPER_BIN = join(root, 'fake-piper');
+process.env.PIPER_OUT = join(root, 'voice');
 
 const { config } = await import('../src/config.js');
 const { PAUSE_TALK_COMMIT_FILE, writePauseTalkCommit, writeSilentWav } = await import('../src/audio/wav-silence.js');
@@ -31,15 +26,41 @@ const { voiceUri } = await import('../src/broadcast/queue/voice-io.js');
 const settings = await import('../src/settings.js');
 const { withTalkAir } = await import('../src/broadcast/talk-air.js');
 
+// Exercise the real Piper wrapper without requiring an executable shell script.
+function stubPiper(t: TestContext) {
+  t.mock.method(childProcess, 'spawn', (binary: string, args: string[]) => {
+    assert.equal(binary, process.env.PIPER_BIN);
+    const output = args.indexOf('--output_file');
+    assert.ok(output >= 0 && args[output + 1]);
+    const proc = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stderr: new PassThrough() });
+    proc.stdin.once('finish', () => {
+      void writeSilentWav(args[output + 1], 6_000).then(
+        () => proc.emit('close', 0),
+        err => proc.emit('error', err),
+      );
+    });
+    return proc;
+  });
+  syncBuiltinESMExports();
+  t.after(() => {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+  });
+}
+
+const clock = freezeSessionClock();
 const voice = join(root, 'voice.wav');
 await writeSilentWav(voice, 25);
-await writeSilentWav(fakePiperWav, 6_000);
 
 const clip = (text = 'The held line') => ({ text, wavPath: voice, persona: null, meta: {} });
 const item = () => ({ track: { id: 'next', title: 'Next', artist: 'Artist', duration: 180 } }) as any;
-const waitFor = async (fn: () => boolean, timeoutMs = 1_000) => {
-  const until = Date.now() + timeoutMs;
-  while (!fn() && Date.now() < until) await new Promise(resolve => setTimeout(resolve, 10));
+// Advance the mixer's polling windows while letting real file operations finish.
+const advance = async (ms: number) => {
+  clock.tick(ms);
+  await pollDelay(1);
+};
+const waitFor = async (fn: () => boolean) => {
+  for (let i = 0; i < 100 && !fn(); i++) await advance(100);
   assert.equal(fn(), true);
 };
 
@@ -142,7 +163,7 @@ test('restart before voice publication publishes the stable id exactly once', as
   const pauseId = '1111111111111111';
   await recoverCommittedPause(pauseId);
   queue.onPauseTalkStarted();
-  await waitFor(() => existsSync(config.liquidsoap.sayFile), 3_000);
+  await waitFor(() => existsSync(config.liquidsoap.sayFile));
   assert.equal(
     readFileSync(config.liquidsoap.sayFile, 'utf8'),
     voiceUri(voice, 0, pauseId, pauseId),
@@ -157,7 +178,7 @@ test('restart after publication leaves the existing say.txt handoff untouched', 
   const published = `${voiceUri(voice, 0, pauseId, pauseId)},fixture-sentinel`;
   writeFileSync(config.liquidsoap.sayFile, published);
   queue.onPauseTalkStarted();
-  await new Promise(resolve => setTimeout(resolve, 200));
+  await advance(200);
   assert.equal(readFileSync(config.liquidsoap.sayFile, 'utf8'), published,
     'recovery observes publication instead of overwriting it');
   acceptAndStart(pauseId);
@@ -171,7 +192,7 @@ test('restart after mixer consumption trusts acceptance and never republishes', 
     deliveryId: pauseId, acceptedAt: Date.now() / 1000,
   }));
   queue.onPauseTalkStarted();
-  await new Promise(resolve => setTimeout(resolve, 200));
+  await advance(200);
   assert.equal(existsSync(config.liquidsoap.sayFile), false);
   acceptAndStart(pauseId);
   await waitFor(() => queue.pendingVoiceTalk() === null);
@@ -181,11 +202,11 @@ test('mixer acceptance arriving inside the recovery ambiguity wait prevents repl
   const pauseId = '6666666666666666';
   await recoverCommittedPause(pauseId);
   queue.onPauseTalkStarted();
-  await new Promise(resolve => setTimeout(resolve, 100));
+  await advance(100);
   writeFileSync(config.liquidsoap.pauseVoiceAcceptedFile, JSON.stringify({
     deliveryId: pauseId, acceptedAt: Date.now() / 1000,
   }));
-  await new Promise(resolve => setTimeout(resolve, 200));
+  await advance(200);
   assert.equal(existsSync(config.liquidsoap.sayFile), false,
     'a controller must not republish after the surviving mixer claims the consumed handoff');
   acceptAndStart(pauseId);
@@ -217,7 +238,8 @@ test('restart after controller acknowledgement performs cleanup only', async () 
   await waitFor(() => !existsSync(PAUSE_TALK_COMMIT_FILE));
 });
 
-test('announce reports a held delivery and pause eligibility wins over boundary mode', async () => {
+test('announce reports a held delivery and pause eligibility wins over boundary mode', async t => {
+  stubPiper(t);
   await settings.load();
   const personaId = settings.get().personas[0].id;
   const week: Record<number, string[]> = {};
@@ -253,7 +275,8 @@ test('announce reports a held delivery and pause eligibility wins over boundary 
   }
 });
 
-test('a selected SFX waits with its deferred voice instead of firing at render time', async () => {
+test('a selected SFX waits with its deferred voice instead of firing at render time', async t => {
+  stubPiper(t);
   const sfxDir = join(root, 'sfx');
   mkdirSync(sfxDir, { recursive: true });
   writeFileSync(join(sfxDir, 'sting.wav'), 'effect');
@@ -271,7 +294,9 @@ test('a selected SFX waits with its deferred voice instead of firing at render t
   assert.equal(existsSync(config.liquidsoap.sfxFile), false,
     'rendering a held line does not detach its effect onto the current song');
 
-  await queue.airPendingVoice(null);
+  const airing = queue.airPendingVoice(null);
+  await waitFor(() => existsSync(config.liquidsoap.sfxFile));
+  await airing;
   assert.equal(existsSync(config.liquidsoap.sfxFile), true,
     'the effect is handed over only when the matching voice is');
   rmSync(config.liquidsoap.introFile, { force: true });

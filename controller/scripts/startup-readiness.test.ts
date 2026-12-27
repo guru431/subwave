@@ -7,7 +7,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import test from 'node:test';
+import type { taggerView } from '../src/broadcast/tagger.js';
 
+type TaggerResponse = { tagger: ReturnType<typeof taggerView> };
 const controller = fileURLToPath(new URL('../', import.meta.url));
 const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -29,7 +31,8 @@ let port;
 const listen = net.Server.prototype.listen;
 net.Server.prototype.listen = function(...args) {
   this.once('listening', () => { port = this.address().port; });
-  return listen.apply(this, args);
+  // PORT=0 falls back to the configured default. Keep the test on loopback.
+  return listen.call(this, 0, '127.0.0.1', ...args.slice(1));
 };
 const read = fs.promises.readFile;
 let held = false;
@@ -48,7 +51,7 @@ const spawn = cp.spawn;
 cp.spawn = function(command, args, options) {
   if (command === 'npx' && options?.cwd === '/app') {
     return spawn(process.execPath, ['--import', 'tsx', ...args.slice(1)],
-      { ...options, cwd: ${JSON.stringify(controller)} });
+      { ...options, cwd: ${JSON.stringify(controller)}, windowsHide: true });
   }
   return spawn(command, args, options);
 };
@@ -71,7 +74,9 @@ globalThis.fetch = (input, init) => {
   const mockAddress = mock.address();
   assert.ok(mockAddress && typeof mockAddress === 'object');
   const mockUrl = `http://127.0.0.1:${mockAddress.port}`;
-  const orphan = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { detached: true, stdio: 'ignore' });
+  const orphan = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], {
+    detached: true, stdio: 'ignore', windowsHide: true,
+  });
   const orphanExit = once(orphan, 'exit');
   writeFileSync(join(state, 'tagger.pid'), JSON.stringify({
     pid: orphan.pid, mode: 'reconcile', startedAt: '2026-09-01T00:00:00Z', args: [],
@@ -98,7 +103,7 @@ globalThis.fetch = (input, init) => {
     const health = await fetch(`${url}/health`);
     assert.equal(health.status, 503, 'health must not advertise readiness while startup recovery is pending');
     assert.equal(health.headers.get('retry-after'), '1');
-    assert.equal((await health.json()).status, 'starting');
+    assert.equal((await health.json() as { status: string }).status, 'starting');
     for (const path of ['/library/reconcile', '/tag-library', '/library/analyze', '/settings']) {
       const r = await fetch(url + path, { method: 'POST', headers: auth, body: '{}' });
       assert.equal(r.status, 503, `${path} must not run during initialization`);
@@ -107,6 +112,8 @@ globalThis.fetch = (input, init) => {
     assert.equal((await fetch(`${url}/health`, { method: 'OPTIONS' })).status, 200, 'CORS preflight remains available');
     assert.equal(JSON.parse(readFileSync(join(state, 'tagger.pid'), 'utf8')).pid, orphan.pid,
       'early starts must not replace the old worker recovery record');
+    assert.equal(orphan.exitCode, null, 'the old worker must still be running before recovery');
+    assert.equal(orphan.signalCode, null);
     child.send('release');
     let ready = false;
     for (let i = 0; i < 200; i++) {
@@ -115,16 +122,18 @@ globalThis.fetch = (input, init) => {
     }
     assert.ok(ready, logs);
     await orphanExit;
-    assert.equal(orphan.signalCode, 'SIGTERM', 'startup must still reap the actual orphan');
+    // Windows reports termination by another process as an exit code.
+    if (process.platform === 'win32') assert.equal(orphan.exitCode, 1, 'startup must still reap the actual orphan');
+    else assert.equal(orphan.signalCode, 'SIGTERM', 'startup must still reap the actual orphan');
     const denied = await fetch(`${url}/library/reconcile`, { method: 'POST' });
     assert.equal(denied.status, 401, 'normal admin authentication still applies after readiness');
     const response = await fetch(`${url}/library/reconcile`, { method: 'POST', headers: auth, body: '{}' });
     assert.equal(response.status, 200, logs);
-    const start = await response.json();
+    const start = await response.json() as TaggerResponse;
     let outcome: string | undefined;
     for (let i = 0; i < 200; i++) {
       const r = await fetch(`${url}/library/tagger`, { headers: auth });
-      const { tagger } = await r.json();
+      const { tagger } = await r.json() as TaggerResponse;
       if (!tagger.running && tagger.startedAt === start.tagger.startedAt) {
         outcome = tagger.lastRun?.outcome;
         break;

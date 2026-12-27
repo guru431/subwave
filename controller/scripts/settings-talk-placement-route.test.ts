@@ -7,10 +7,10 @@
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import net, { type AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import test from 'node:test';
+import test, { mock } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const stateRoot = mkdtempSync(path.join(tmpdir(), 'subwave-settings-talk-placement-'));
@@ -19,6 +19,7 @@ process.env.ADMIN_USER = 'test-admin';
 process.env.ADMIN_PASS = 'test-pass';
 
 const express = (await import('express')).default;
+const library = await import('../src/music/library.js');
 const settings = await import('../src/settings.js');
 const { setCache } = await import('../src/settings/store.js');
 const { router } = await import('../src/routes/settings/core.js');
@@ -31,6 +32,10 @@ await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
 server.unref();
 const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 const authorization = `Basic ${Buffer.from('test-admin:test-pass').toString('base64')}`;
+
+// GET /settings also probes Liquidsoap. Keep the HTTP route independent of
+// the station's DNS and telnet timeouts.
+const mixer = mock.method(net, 'createConnection', () => { throw new Error('test mixer offline'); });
 
 async function getSettings() {
   const res = await fetch(`${base}/settings`, { headers: { authorization } });
@@ -184,6 +189,8 @@ test('DJ recap controls hydrate, save and display nested validation errors', () 
 });
 
 test.after(async () => {
+  mixer.mock.restore();
   await new Promise<void>(resolve => server.close(() => resolve()));
+  library.shutdown();
   rmSync(stateRoot, { recursive: true, force: true });
 });

@@ -34,7 +34,7 @@ mkdirSync(join(root, 'sessions'));
 writeFileSync(join(root, 'voice', 'line-1.wav'), 'RIFF');
 writeFileSync(join(root, 'settings.json'), '{}');
 writeFileSync(join(outside, 'secret.txt'), 'do not read me');
-symlinkSync(outside, join(root, 'escape'));
+symlinkSync(outside, join(root, 'escape'), process.platform === 'win32' ? 'junction' : 'dir');
 mkdirSync(join(root, 'big'));
 const BIG = MAX_ENTRIES + 20;
 for (let i = 0; i < BIG; i++) {

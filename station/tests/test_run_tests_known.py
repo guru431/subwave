@@ -121,9 +121,11 @@ def test_patch_keeps_fast_contracts_and_full_runs_integration_scenarios():
     # Run the container's actual file selection against controller/scripts.
     # Both levels see the same candidates so only the level can exclude one.
     contracts = {"llm-pure.test.ts", "agent-timeout.test.ts", "library-coverage.test.ts",
-                 "analyzer-backend-cache.test.ts"}
+                 "analyzer-backend-cache.test.ts", "analyzer-concurrency-config.test.ts",
+                 "analyzer-url-default.test.ts", "pause-talk-recovery.test.ts", "aio-log-link.test.ts"}
     integration = {"generation-agent.test.ts", "library-coverage-e2e.test.ts", "analyzer-python.test.ts",
-                   "id-rotation-write-order.test.ts", "state-bootstrap.test.ts"}
+                   "id-rotation-maintenance.test.ts", "id-rotation-write-order.test.ts",
+                   "startup-readiness.test.ts", "state-bootstrap.test.ts"}
     code = f'''set -eu
 select_files() {{
 {select}

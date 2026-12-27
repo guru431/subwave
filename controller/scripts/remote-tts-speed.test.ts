@@ -4,13 +4,13 @@
 // Run: npm test -- remote-tts-speed
 
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import {
-  chmodSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync,
-} from 'node:fs';
+import childProcess, { execFileSync } from 'node:child_process';
+import { EventEmitter } from 'node:events';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import test from 'node:test';
+import test, { mock } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const scenario = process.env.REMOTE_TTS_SPEED_SCENARIO;
@@ -34,6 +34,25 @@ if (scenario) {
   const warnings: string[] = [];
   const realFetch = globalThis.fetch;
   const realWarn = console.warn;
+
+  // Keep the real probe, filter construction and partial-file recovery. An
+  // executable sh stub on PATH would look like a missing binary on Windows.
+  const transcodes: string[] = [];
+  const ffmpeg = mock.method(childProcess, 'spawn', (binary: string, args: string[]) => {
+    assert.equal(binary, 'ffmpeg');
+    const proc = Object.assign(new EventEmitter(), { stderr: new EventEmitter() });
+    queueMicrotask(() => {
+      if (scenario === 'missing') return proc.emit('error', new Error('spawn ffmpeg ENOENT'));
+      if (args[0] === '-version') return proc.emit('close', 0);
+      const command = args.join(' ');
+      transcodes.push(command);
+      const tempo = Number(/atempo=([\d.]+)/.exec(command)?.[1]);
+      writeFileSync(args.at(-1)!, scenario === 'failed' ? 'partial-output' : `processed:${tempo}`);
+      proc.emit('close', scenario === 'failed' ? 23 : 0);
+    });
+    return proc;
+  });
+  syncBuiltinESMExports();
 
   globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input);
@@ -80,6 +99,7 @@ if (scenario) {
       assert.deepEqual(requests[0]?.body, { text: 'Keep the wire contract.', voice: 'night-host' });
       assert.deepEqual(Object.keys(requests[0]?.body || {}).sort(), ['text', 'voice']);
       assert.equal(requests.length, values.length);
+      assert.equal(ffmpeg.mock.callCount(), 0, 'unity bypasses even the availability probe');
       assert.equal(warnings.length, values.length, 'voice substitution warnings survive every unity bypass');
     } else if (scenario === 'success') {
       const directCases = [0.5, 0.9, 1.06, 2];
@@ -115,7 +135,7 @@ if (scenario) {
       assert.equal(readFileSync(composedPreviewPath, 'utf8'), 'processed:1.035');
 
       assert.ok(requests.every(request => Object.keys(request.body).sort().join(',') === 'text,voice'));
-      const args = readFileSync(process.env.FFMPEG_CAPTURE!, 'utf8');
+      const args = transcodes.join('\n');
       for (const factor of ['0.5000', '0.9000', '1.0600', '2.0000', '0.9400', '1.1000', '1.0350']) {
         assert.match(args, new RegExp(`atempo=${factor.replace('.', '\\.')}`));
       }
@@ -128,6 +148,7 @@ if (scenario) {
         await remoteTts.speak('Degrade without changing voice.', { outPath, voice: 'alba', speedScale: 0.9 }),
         outPath,
       );
+      assert.equal(transcodes.length, scenario === 'failed' ? 1 : 0);
       assert.deepEqual(readFileSync(outPath), audio, 'degraded processing restores exact original bytes');
       assert.ok(
         warnings.some(line => line.includes('[remote]') && line.includes('0.9') && /original|1x/.test(line)),
@@ -152,24 +173,16 @@ if (scenario) {
       throw new Error(`unknown scenario: ${scenario}`);
     }
   } finally {
+    ffmpeg.mock.restore();
+    syncBuiltinESMExports();
     globalThis.fetch = realFetch;
     console.warn = realWarn;
   }
 } else {
   const testFile = fileURLToPath(import.meta.url);
 
-  function runScenario(name: string, ffmpeg: 'missing' | 'success' | 'failed') {
+  function runScenario(name: string) {
     const root = mkdtempSync(path.join(tmpdir(), `subwave-remote-speed-${name}-`));
-    const binDir = path.join(root, 'bin');
-    const capturePath = path.join(root, 'ffmpeg-args.txt');
-    mkdirSync(binDir);
-
-    if (ffmpeg !== 'missing') {
-      const fakeFfmpeg = path.join(binDir, 'ffmpeg');
-      writeFileSync(fakeFfmpeg, `#!/bin/sh\nif [ "$1" = "-version" ]; then exit 0; fi\nprintf '%s\\n' "$*" >> "$FFMPEG_CAPTURE"\nout=''\nfor arg in "$@"; do out="$arg"; done\nfactor=$(printf '%s' "$*" | /usr/bin/sed -n 's/.*atempo=\\([0-9.]*\\).*/\\1/p')\nif [ "${ffmpeg}" = "failed" ]; then printf 'partial-output' > "$out"; exit 23; fi\nprintf 'processed:%s' "$(printf '%s' "$factor" | /usr/bin/sed 's/0*$//;s/\\.$//')" > "$out"\n`);
-      chmodSync(fakeFfmpeg, 0o755);
-    }
-
     try {
       execFileSync(process.execPath, ['--import', 'tsx', testFile], {
         cwd: path.dirname(path.dirname(testFile)),
@@ -177,11 +190,11 @@ if (scenario) {
         env: {
           ...process.env,
           STATE_DIR: root,
-          PATH: binDir,
-          FFMPEG_CAPTURE: capturePath,
+          PIPER_OUT: path.join(root, 'voice'),
           REMOTE_TTS_SPEED_SCENARIO: name,
         },
         stdio: ['ignore', 'pipe', 'pipe'],
+        timeout: 10000,
       });
     } finally {
       rmSync(root, { recursive: true, force: true });
@@ -189,22 +202,22 @@ if (scenario) {
   }
 
   test('unity and invalid direct rates bypass ffmpeg and preserve original bytes', () => {
-    runScenario('unity', 'missing');
+    runScenario('unity');
   });
 
   test('valid rates are applied locally through direct, dispatcher and preview paths', () => {
-    runScenario('success', 'success');
+    runScenario('success');
   });
 
   test('missing ffmpeg degrades to original audio without changing TTS voice', () => {
-    runScenario('missing', 'missing');
+    runScenario('missing');
   });
 
   test('failed ffmpeg overwrites partial output with original audio', () => {
-    runScenario('failed', 'failed');
+    runScenario('failed');
   });
 
   test('HTTP, empty-body and storage failures remain genuine errors', () => {
-    runScenario('errors', 'missing');
+    runScenario('errors');
   });
 }

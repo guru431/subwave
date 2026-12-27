@@ -15,9 +15,12 @@
 // Run: `tsx scripts/stem-cache-sweep.test.ts` (folded into `npm run test`).
 
 import assert from 'node:assert/strict';
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import files from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { mock } from 'node:test';
 
 let failures = 0;
 function test(name: string, fn: () => void | Promise<void>) {
@@ -32,6 +35,7 @@ const MB = 1024 ** 2;
 async function main() {
   const stateDir = mkdtempSync(join(tmpdir(), 'subwave-stem-sweep-'));
   process.env.STATE_DIR = stateDir;
+  delete process.env.SUBWAVE_STEMS_DIR;
 
   const stemCache = await import('../src/music/stem-cache.js');
   const stemsRoot = join(stateDir, 'stems');
@@ -43,7 +47,7 @@ async function main() {
     mkdirSync(dir, { recursive: true });
     const f = join(dir, 'head-drums.flac');
     writeFileSync(f, Buffer.alloc(bytes));
-    const t = (Date.now() - ageSec * 1000) / 1000;
+    const t = Date.UTC(2026, 0, 15) / 1000 - ageSec;
     utimesSync(f, t, t);
     return dir;
   };
@@ -128,26 +132,23 @@ async function main() {
   });
 
   await test('failed deletes are counted and the shortfall reported, not swallowed', async () => {
-    // Root ignores directory permissions, so this scenario can't be staged
-    // under it (CI containers sometimes run as root) — the pure accounting
-    // above still runs everywhere.
-    if (typeof process.getuid === 'function' && process.getuid() === 0) {
-      console.log('    (skipped: running as root, rm cannot be made to fail via permissions)');
-      return;
-    }
     resetCache();
-    makeDir('stuck-a', 10 * MB, 3000);
-    makeDir('stuck-b', 10 * MB, 2000);
-    // Read-only stems root: rm of any child dir now fails — the shape of a
-    // relocated stems mount the controller container can't delete under.
-    chmodSync(stemsRoot, 0o555);
+    const first = makeDir('stuck-a', 10 * MB, 3000);
+    const second = makeDir('stuck-b', 10 * MB, 2000);
+    // chmod cannot reliably deny deletion on Windows or in a root container.
+    const denied = mock.method(files, 'rm', async () => {
+      throw Object.assign(new Error('read-only cache'), { code: 'EACCES' });
+    });
+    syncBuiltinESMExports();
     try {
       const res = await stemCache.sweep(5 * MB);
+      assert.deepEqual(denied.mock.calls.map(call => call.arguments[0]), [first, second]);
       assert.equal(res.removed, 0, 'nothing could actually be deleted');
       assert.equal(res.failedDirs, 2, 'every attempted delete failed');
       assert.equal(res.overBudgetBytes, 15 * MB, 'still 15 MB over the 5 MB budget');
     } finally {
-      chmodSync(stemsRoot, 0o755);
+      denied.mock.restore();
+      syncBuiltinESMExports();
     }
   });
 

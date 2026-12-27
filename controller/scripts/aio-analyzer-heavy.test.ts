@@ -39,7 +39,8 @@ assert.ok(existsSync(SUPERVISOR), `supervisor.sh not found at ${SUPERVISOR}`);
 function runWarn(venvDir: string, analyzerHeavy: string | null): string {
   const env: Record<string, string> = {
     ...(process.env as Record<string, string>),
-    SUBWAVE_ANALYZER_VENV: venvDir,
+    // Keep Windows backslashes and glob metacharacters in TMP out of compgen -G.
+    SUBWAVE_ANALYZER_VENV: '.',
   };
   if (analyzerHeavy === null) delete env.ANALYZER_HEAVY;
   else env.ANALYZER_HEAVY = analyzerHeavy;
@@ -51,7 +52,7 @@ function runWarn(venvDir: string, analyzerHeavy: string | null): string {
       'bash',
       SUPERVISOR,
     ],
-    { env, encoding: 'utf8' },
+    { cwd: venvDir, env, encoding: 'utf8', timeout: 10000 },
   );
 }
 
