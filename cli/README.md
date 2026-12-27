@@ -129,8 +129,10 @@ Three things guard against it, and they work together:
   `input`, sidestepping `process.stdin`.
 - `scripts/patch-clack.mjs` runs at build time, because `@clack/prompts`'
   high-level wrappers don't forward that `input` option.
-- `src/ui.ts` arms a watchdog on the first prompt, but only when launched from a
-  piped parent, turning any remaining hang into a fast, actionable exit.
+- `src/ui.ts` guards the first prompt when stdin is redirected and a separate
+  terminal is available. If a shell reattached stdin to a terminal, Bun on macOS
+  also checks the parent’s stdin type with a bounded `lsof` call. A direct
+  terminal session has no time limit. Only prompt input cancels the watchdog.
 
 The installer avoids the problem entirely by using `init --yes`, which prompts
 for nothing. Keep it that way.

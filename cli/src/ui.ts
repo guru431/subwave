@@ -24,7 +24,7 @@ let watchdogArmed = false;
 function armHangWatchdog(): void {
   if (watchdogArmed) return;
   watchdogArmed = true;
-  if (!inPipedStdinDangerZone()) return;
+  if (!inPipedStdinDangerZone(!!interactiveInput)) return;
 
   const timer = setTimeout(() => {
     process.stderr.write(
@@ -36,12 +36,11 @@ function armHangWatchdog(): void {
   }, HANG_WATCHDOG_MS);
   timer.unref?.(); // never hold the event loop open
 
-  // A byte on either stream means input is flowing — stand down.
+  // Only bytes reaching the prompt count. The pipe may contain shell data.
   const clear = (): void => clearTimeout(timer);
-  interactiveInput?.once('data', clear);
-  interactiveInput?.once('keypress', clear);
-  process.stdin.once('data', clear);
-  process.stdin.once('keypress', clear);
+  const input = interactiveInput ?? process.stdin;
+  input.once('data', clear);
+  input.once('keypress', clear);
 }
 
 const p: typeof clack = {

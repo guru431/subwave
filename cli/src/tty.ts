@@ -4,8 +4,9 @@
 // it to Clack as the prompt's `input` (forwarded by cli/scripts/patch-clack.mjs).
 // Returns undefined with no /dev/tty (CI, headless), leaving Clack on its default.
 
+import { spawnSync } from 'node:child_process';
 import { openSync } from 'node:fs';
-import { ReadStream } from 'node:tty';
+import { isatty, ReadStream } from 'node:tty';
 
 let cached: NodeJS.ReadStream | null | undefined;
 
@@ -22,8 +23,16 @@ export function getInteractiveInput(): NodeJS.ReadStream | undefined {
   }
 }
 
-// True in the piped-parent configuration that triggers #13374, where even the
-// fresh /dev/tty stream may never deliver bytes. Read only by ui.ts's watchdog.
-export function inPipedStdinDangerZone(): boolean {
-  return !process.stdin.isTTY;
+export function inPipedStdinDangerZone(hasPromptTTY: boolean): boolean {
+  // A pipe with no controlling terminal is a headless run.
+  if (!isatty(0)) return hasPromptTTY;
+  if (process.platform !== 'darwin' || !process.versions.bun) return false;
+
+  // A piped shell can reattach the child's fd 0 to /dev/tty. Check only
+  // the parent's stdin type, once at the first prompt. An unavailable
+  // probe must leave ordinary terminal sessions free of a time limit.
+  const result = spawnSync('/usr/sbin/lsof', ['-nP', '-a', '-p', String(process.ppid), '-d', '0', '-Ft'], {
+    encoding: 'utf8', timeout: 1000,
+  });
+  return result.status === 0 && /^t(PIPE|FIFO)$/m.test(result.stdout);
 }
