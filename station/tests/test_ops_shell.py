@@ -64,6 +64,109 @@ render_icecast_template "$2" "$3" "$4"
     assert xml.findtext("paths/x-forwarded-for") == "127.0.0.1"
 
 
+@pytest.mark.parametrize("relative,flag", [
+    ("docker/broadcast-entrypoint.sh", "SUBWAVE_BROADCAST_LIB"),
+    ("docker/aio/supervisor.sh", "SUBWAVE_SUPERVISOR_LIB"),
+])
+def test_icecast_config_is_private_before_publication_and_keeps_old_copy_on_failure(tmp_path, relative, flag):
+    dest = tmp_path / "icecast.xml"
+    dest.write_text("previous", encoding="utf-8")
+    result = shell('''
+set -eu
+source "$1"
+RENDERED=$2
+TEMPLATE=unused
+MOUNTS_XML=unused
+TRUSTED_XML=unused
+render_icecast_template() { printf 'new'; }
+chmod() { printf 'mode %s\n' "$1" >&2; command chmod "$@"; }
+chown() { printf 'owner %s\n' "$*" >&2; return "$failure"; }
+failure=1
+if write_icecast_config; then exit 10; fi
+[[ $(< "$RENDERED") == previous ]]
+failure=0
+write_icecast_config
+''', ROOT / relative, dest, env={flag: "1"})
+    assert result.returncode == 0, result.stderr
+    assert result.stderr.count("mode 600") == 2
+    assert result.stderr.count("icecast2") == 2
+    assert dest.read_text(encoding="utf-8") == "new"
+    assert list(tmp_path.iterdir()) == [dest]
+    if os.name == "posix":
+        assert dest.stat().st_mode & 0o777 == 0o600
+
+
+@pytest.mark.parametrize("relative,flag", [
+    ("docker/broadcast-entrypoint.sh", "SUBWAVE_BROADCAST_LIB"),
+    ("docker/aio/supervisor.sh", "SUBWAVE_SUPERVISOR_LIB"),
+])
+def test_state_writes_ignore_predictable_temporary_names_and_refuse_linked_secrets(tmp_path, relative, flag):
+    target = tmp_path / "keep"
+    target.write_text("unchanged", encoding="utf-8")
+    for name in (".write-probe", "trusted-proxies.json.tmp", "icecast-secrets.env"):
+        if os.name == "nt":
+            (tmp_path / name).hardlink_to(target)
+        else:
+            (tmp_path / name).symlink_to(target)
+    result = shell('''
+set -eu
+source "$1"
+STATE_DIR=$2
+SECRETS=$2/icecast-secrets.env
+as_mixer() { "$@"; }
+chmod 1775 "$STATE_DIR"
+if state_owned_file "$SECRETS"; then exit 9; fi
+if init_secrets; then exit 10; fi
+if declare -F probe_log_dir >/dev/null; then LIQ_LOG_DIR=$2 probe_log_dir; fi
+write_trusted_proxy_marker 0 TEST '[]' '[]'
+''', ROOT / relative, tmp_path, env={flag: "1"})
+    assert result.returncode == 0, result.stderr
+    assert "icecast-secrets.env" in result.stderr
+    assert target.read_text(encoding="utf-8") == "unchanged"
+    assert (tmp_path / "icecast-secrets.env").samefile(target)
+    assert (tmp_path / "trusted-proxies.json").is_file()
+
+
+@pytest.mark.skipif(os.name != "posix", reason="requires POSIX sticky bit and file modes")
+def test_icecast_secrets_survive_restart_with_private_permissions(tmp_path):
+    dest = tmp_path / "icecast-secrets.env"
+    tmp_path.chmod(0o1775)
+    values = {f"ICECAST_{role}_PASSWORD": f"test {role} = & $ literal" for role in ("SOURCE", "ADMIN", "RELAY")}
+    result = shell('''
+set -eu
+source "$1"
+SECRETS=$2
+init_secrets
+unset ICECAST_SOURCE_PASSWORD ICECAST_ADMIN_PASSWORD ICECAST_RELAY_PASSWORD
+init_secrets
+''', ROOT / "docker/broadcast-state.sh", dest, env=values)
+    assert result.returncode == 0, result.stderr
+    assert dest.stat().st_mode & 0o777 == 0o600
+    assert dict(line.split("=", 1) for line in dest.read_text(encoding="utf-8").splitlines()) == values
+
+
+def test_setup_preserves_existing_state_permissions(tmp_path):
+    scripts = tmp_path / "scripts"
+    scripts.mkdir()
+    setup = scripts / "setup.sh"
+    setup.write_bytes((ROOT / "scripts/setup.sh").read_bytes())
+    (tmp_path / ".env").touch()
+    (tmp_path / "web").mkdir()
+    (tmp_path / "web/.env.local").touch()
+    state = tmp_path / "state"
+    state.mkdir()
+    state.chmod(0o1775)
+    result = shell('''
+set -eu
+chmod() { exit 11; }
+export -f chmod
+bash "$1"
+''', setup, env={"STATE_DIR": str(state).replace("\\", "/")})
+    assert result.returncode == 0, result.stderr
+    if os.name == "posix":
+        assert state.stat().st_mode & 0o7777 == 0o1775
+
+
 @pytest.mark.integration  # Three shell launches take >1s on Windows.
 def test_update_compares_all_compose_files_in_order_before_any_mutation(tmp_path):
     (tmp_path / "scripts").mkdir()

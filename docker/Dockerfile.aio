@@ -196,10 +196,11 @@ COPY liquidsoap/radio.liq /etc/liquidsoap/radio.liq
 COPY sounds /sounds
 COPY docker/aio/Caddyfile /etc/caddy/Caddyfile
 COPY docker/aio/supervisor.sh /usr/local/bin/subwave-supervisor
+COPY docker/broadcast-state.sh /usr/local/lib/subwave/broadcast-state.sh
 RUN chmod +x /usr/local/bin/subwave-supervisor
 
 # Shared state dir (the supervisor re-asserts perms on every boot).
-RUN mkdir -p /var/sub-wave && chmod 777 /var/sub-wave
+RUN mkdir -p /var/sub-wave
 
 # Re-declared for the final stage (ARGs don't cross stage boundaries) so the
 # controller reports the same version as the web build above.

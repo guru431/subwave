@@ -32,7 +32,8 @@ function runLinker(stateRoot: string, liqLogDir: string, extraEnv: Record<string
       '-c',
       // `log()` writes to stderr; fold it into stdout so tests can assert on
       // the warnings the operator would see in `docker logs`.
-      `set -u; SUBWAVE_SUPERVISOR_LIB=1 source "$1"; link_liquidsoap_log 2>&1`,
+      // The controller test image has neither the mixer account nor sudo.
+      `set -u; SUBWAVE_SUPERVISOR_LIB=1 source "$1"; as_mixer() { "$@"; }; link_liquidsoap_log 2>&1`,
       'bash',
       SUPERVISOR,
     ],
@@ -44,6 +45,7 @@ function runLinker(stateRoot: string, liqLogDir: string, extraEnv: Record<string
         ...extraEnv,
       },
       encoding: 'utf8',
+      timeout: 10000,
       stdio: ['ignore', 'pipe', 'pipe'],
     },
   );

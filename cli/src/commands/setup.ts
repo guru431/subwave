@@ -476,22 +476,14 @@ async function promptStationName(): Promise<string> {
 }
 
 async function runBashSetup(env: NodeJS.ProcessEnv): Promise<void> {
-  // Clone mode delegates to scripts/setup.sh. Standalone installs have no
-  // scripts/ dir, so inline the one step that matters: state/ writable by every
-  // container UID (they vary, hence 777).
+  // Both installers leave ownership and the sticky bit to broadcast.
   const { isCloneMode } = await import('../home.ts');
   if (!isCloneMode(getSubwaveHome())) {
-    header('State directory perms (standalone install)');
-    const { chmodSync, mkdirSync } = await import('node:fs');
+    header('State directory (standalone install)');
+    const { mkdirSync } = await import('node:fs');
     const stateDir = env.STATE_DIR ?? resolve(getSubwaveHome(), 'state');
-    mkdirSync(stateDir, { recursive: true });
-    try {
-      chmodSync(stateDir, 0o777);
-      ok(`chmod 777 ${stateDir}`);
-    } catch (e) {
-      warn(`could not chmod ${stateDir}: ${(e as Error).message}`);
-      muted('broadcast/controller may fail to write there on first boot.');
-    }
+    mkdirSync(stateDir, { recursive: true, mode: 0o755 });
+    ok(stateDir);
     return;
   }
 

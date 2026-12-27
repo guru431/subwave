@@ -225,7 +225,11 @@ The web app then redirects to `/onboarding`.
 
 The [broadcast entrypoint](../docker/broadcast-entrypoint.sh) resolves
 `ICECAST_*_PASSWORD` from the environment, then `state/icecast-secrets.env`,
-then newly generated hex. It persists the result and exports it to Liquidsoap.
+then newly generated hex. It persists the result in a root-owned file with mode
+`0600`. The rendered XML is private to `icecast2`. Liquidsoap receives only the
+source password. Setup leaves existing [state permissions](internals/infrastructure.md)
+intact. Upgrade the controller before or with broadcast so Liquidsoap can
+remove commands in the sticky state directory.
 Only for an approved rotation, account for environment overrides, remove the
 persisted secrets file and restart broadcast.
 
@@ -301,7 +305,7 @@ Everything that survives `docker compose down` lives in `state/`:
 | `setup-config.json` | Wizards | Navidrome creds + setup-complete timestamp |
 | `secrets.env` (0600) | Wizards | Cloud LLM/TTS API keys, sourced into the controller's `process.env` on boot |
 | `settings.json` | Admin UI / wizard | DJ personas, shows, schedule, TTS choices, weather location |
-| `icecast-secrets.env` | `subwave-icecast` image | Auto-generated Icecast passwords on first boot (mode 0600 — only the root broadcast entrypoint + controller read it) |
+| `icecast-secrets.env` | Broadcast supervisor | Auto-generated Icecast passwords on first boot (mode 0600 — only the root broadcast entrypoint + controller read it) |
 | `session.json` + `sessions/` | Controller | Live DJ session + archived past sessions |
 | `queue.json` | Controller | Track queue snapshot (survives a controller restart) |
 | `jingles/`, `jingles.m3u`, `jingles.json` | Controller / `generate-jingles.sh` | Rendered station idents |
@@ -368,13 +372,10 @@ Three things to know before you do it:
   not for stem output — see
   ["Running the analyzer on another machine"](tts-heavy.md)). A stems mount
   that only one of them can see fails every write.
-- **Ownership sorts itself out on boot.** A fresh bind mount lands root-owned
-  and the analyzer runs as uid 10001, so it could not write there. The
-  broadcast entrypoint now opens `stems/` and `transitions/` to mode 777 on
-  every boot, exactly as it already did for `voice/`, `sfx/` and the rest —
-  and, when `STEMS_DIR` is set, the relocated root as well, which the in-state
-  loop never reaches.
-- **A mount that refuses `chmod` no longer stops the station.** Read-only
+- **Cache permissions are set at boot.** Broadcast gives the analyzer's
+  group (10001) write access to `stems/`, `transitions/` and the relocated
+  cache root when `STEMS_DIR` is set. These directories use mode `0775`.
+- **A cache mount that refuses `chmod` still allows startup.** Read-only
   binds, some NFS exports and exFAT/NTFS disks won't take the permission
   change. That used to abort the broadcast entrypoint before Icecast started,
   which compose reported as `dependency failed to start: container
@@ -382,13 +383,11 @@ Three things to know before you do it:
   warns, naming the path, and boots:
 
   ```
-  broadcast: WARNING state dir /var/sub-wave/stems is mode 755 and chmod could not
-  change it — the controller and analyzer containers write there as other uids;
-  chown/chmod it on the host
+  broadcast: WARNING cannot set mode 775 on /var/sub-wave/stems — check mount permissions
   ```
 
-  Fix it on the host (`chown -R 10001 /mnt/bigdisk/subwave-stems`, or mount
-  the share with the right `uid=`/`gid=` options) — a stem cache the analyzer
+  Check access for group 10001 on the host and the mount's `uid=`/`gid=`
+  options. A stem cache the analyzer
   can't write just means transitions fall back to a plain crossfade, but the
   same warning on `voice/` or `logs/` is worth acting on.
 

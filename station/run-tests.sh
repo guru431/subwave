@@ -129,12 +129,13 @@ KNOWN=(
 # Не запускаются вовсе: нагрузочный тест сеет 200 тыс. треков в базу на 820 МБ
 # и идёт дольше двух минут — хосту станции такой прогон не по карману.
 SKIP_FILES="observatory-scale.test.ts"
-# CLI rejection, local-worker lifecycle and crash recovery spawn child processes.
+# CLI rejection, local-worker lifecycle, state bootstrap and ID migration
+# exercise repeated child launches and real filesystem operations.
 # The SDK deadline and catalogue walk exercise real HTTP servers. Keep the
 # deadline/retry and coverage contracts in llm-pure and library-coverage.
 # The Python bridge spawns 11 suites and can install NumPy. The controller's
 # analyzer probes are covered daily by analyzer-backend-cache.
-INTEGRATION_FILES="analyze-cli.test.ts analyzer-local-start.test.ts analyzer-python.test.ts generation-agent.test.ts generation-http.test.ts id-rotation-recovery.test.ts library-coverage-e2e.test.ts"
+INTEGRATION_FILES="analyze-cli.test.ts analyzer-local-start.test.ts analyzer-python.test.ts generation-agent.test.ts generation-http.test.ts id-rotation-recovery.test.ts id-rotation-write-order.test.ts library-coverage-e2e.test.ts state-bootstrap.test.ts"
 if [ "$FAST" -eq 1 ]; then SKIP_FILES="$SKIP_FILES $INTEGRATION_FILES"; fi
 
 # Удалённая часть: docker run со сторожем памяти и потолком времени.

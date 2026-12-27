@@ -122,7 +122,8 @@ def test_patch_keeps_fast_contracts_and_full_runs_integration_scenarios():
     # Both levels see the same candidates so only the level can exclude one.
     contracts = {"llm-pure.test.ts", "agent-timeout.test.ts", "library-coverage.test.ts",
                  "analyzer-backend-cache.test.ts"}
-    integration = {"generation-agent.test.ts", "library-coverage-e2e.test.ts", "analyzer-python.test.ts"}
+    integration = {"generation-agent.test.ts", "library-coverage-e2e.test.ts", "analyzer-python.test.ts",
+                   "id-rotation-write-order.test.ts", "state-bootstrap.test.ts"}
     code = f'''set -eu
 select_files() {{
 {select}

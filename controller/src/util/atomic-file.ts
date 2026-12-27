@@ -10,20 +10,22 @@
 
 import { randomBytes } from 'node:crypto';
 import { renameSync, unlinkSync, writeFileSync } from 'node:fs';
-import { rename, unlink, writeFile } from 'node:fs/promises';
+import { lchown, rename, unlink, writeFile } from 'node:fs/promises';
 
 export async function writeFileAtomic(
   path: string,
   contents: string | Buffer,
-  { mode }: { mode?: number } = {},
+  { mode, owner }: { mode?: number; owner?: { uid: number; gid: number } } = {},
 ): Promise<void> {
   const tmp = `${path}.${randomBytes(4).toString('hex')}.tmp`;
   try {
-    await writeFile(tmp, contents, mode != null ? { mode } : {});
+    await writeFile(tmp, contents, { flag: 'wx', mode });
+    if (owner) await lchown(tmp, owner.uid, owner.gid);
     await rename(tmp, path);
   } catch (err) {
-    // Nothing to remove if writeFile failed before creating the file.
-    await unlink(tmp).catch(() => {});
+    // An exclusive open can fail because somebody else already owns that name.
+    const failure = err as NodeJS.ErrnoException;
+    if (failure.syscall !== 'open' || failure.code !== 'EEXIST') await unlink(tmp).catch(() => {});
     throw err;
   }
 }

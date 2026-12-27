@@ -99,12 +99,12 @@ test('the live stemsRoot()/dirFor() pair reads config, station segment included'
   try {
     mkdirSync(join(tmp, 'stations', 'night-shift'), { recursive: true });
     writeFileSync(join(tmp, 'stations', 'active.json'), '{"activeId":"night-shift"}');
-    // `.then`, not top-level await: tsx -e transforms as CJS, which rejects it.
     const script =
       "import('./src/music/stem-cache.js').then((m) => " +
       'process.stdout.write(m.stemsRoot() + "\\n" + m.dirFor("trk-1")));';
-    const out = execFileSync(join(CONTROLLER, 'node_modules', '.bin', 'tsx'), ['-e', script], {
+    const out = execFileSync(process.execPath, ['--import', 'tsx', '-e', script], {
       encoding: 'utf8',
+      timeout: 10000,
       cwd: CONTROLLER,
       env: { ...process.env, STATE_DIR: tmp, SUBWAVE_STEMS_DIR: MOUNT },
     });

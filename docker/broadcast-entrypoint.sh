@@ -39,81 +39,14 @@ render_icecast_template() {
     ' "$1"
 }
 
-# Shared state bootstrap. Mode 777 because the controller, analyzer and
-# liquidsoap write here as OTHER uids; without it an operator must chown every
-# bind-mount source by hand.
-#
-# NOTHING in here is fatal (#1300 bug 10): under `set -eu` a bulk mkdir/chmod
-# makes every state path load-bearing, and one unwritable mount aborts this
-# script before icecast starts. A degraded mount still serves and still airs the
-# emergency loop; an exited container airs nothing.
-#
-# docker/aio/supervisor.sh keeps the same functions, list and messages;
-# scripts/state-bootstrap.test.ts drives both through one table.
 state_warn() { echo "broadcast: WARNING $*" >&2; }
 state_log() { echo "broadcast: $*" >&2; }
-
-# True when `other` can write the dir. The warning keys on this rather than on
-# chmod's exit status: a mount that is already world-writable and merely refuses
-# chmod is a working config and must not warn on every boot.
-state_writable_by_others() {
-    case "$(stat -c %a "$1" 2>/dev/null || echo 0)" in
-        *[2367]) return 0 ;;
-        *) return 1 ;;
-    esac
-}
-
-state_prepare_dir() {
-    local p=$1
-    mkdir -p "$p" 2>/dev/null || true
-    if [ ! -d "$p" ]; then
-        state_warn "state dir $p could not be created — a read-only or unwritable mount; the station boots, but anything writing there will fail"
-        return 0
-    fi
-    chmod 777 "$p" 2>/dev/null || true
-    if [ ! -w "$p" ] || ! state_writable_by_others "$p"; then
-        state_warn "state dir $p is mode $(stat -c %a "$p" 2>/dev/null || echo '?') and chmod could not change it — the controller and analyzer containers write there as other uids; chown/chmod it on the host"
-    fi
-    return 0
-}
-
-state_prepare_file() {
-    local p=$1
-    local mode=${2:-}
-    touch "$p" 2>/dev/null || true
-    if [ ! -f "$p" ]; then
-        state_warn "state file $p could not be created — a read-only or unwritable mount"
-        return 0
-    fi
-    [ -n "$mode" ] && chmod "$mode" "$p" 2>/dev/null || true
-    return 0
-}
-
-bootstrap_state_dirs() {
-    local root=$1
-    local dir=$2
-    local sub
-    state_prepare_dir "$root"
-    state_prepare_dir "$dir"
-    # stems + transitions are the analyzer's (uid 10001); a fresh bind mount
-    # lands root-owned 755, which it cannot write without the same 777.
-    for sub in voice voices archive jingles logs sessions sfx stems transitions; do
-        state_prepare_dir "$dir/$sub"
-    done
-    # A RELOCATED stem cache (STEMS_DIR in .env, container path
-    # SUBWAVE_STEMS_DIR) sits outside $dir, so the loop above never reaches it.
-    # Per-station subdirs under it are created by the analyzer, inheriting 777.
-    if [ -n "${SUBWAVE_STEMS_DIR:-}" ]; then
-        state_prepare_dir "$SUBWAVE_STEMS_DIR"
-    fi
-    # Liquidsoap's reload_mode="watch" playlists need the files to exist.
-    state_prepare_file "$dir/auto.m3u" 666
-    state_prepare_file "$dir/jingles.m3u" 666
-    # Keeps a co-located Navidrome from scanning the hourly archive mixdowns in
-    # as junk "HH-00" tracks (#273).
-    state_prepare_file "$dir/archive/.ndignore"
-    return 0
-}
+state_lib=/usr/local/lib/subwave/broadcast-state.sh
+if [ "${SUBWAVE_BROADCAST_LIB:-}" = 1 ]; then
+    state_lib="$(dirname -- "${BASH_SOURCE[0]}")/broadcast-state.sh"
+fi
+# shellcheck source=docker/broadcast-state.sh
+source "$state_lib" || exit 1
 
 # Listener buffer depth comes only from the controller-written handoff. An env
 # override would change Icecast's real burst without changing /now-playing or
@@ -224,23 +157,6 @@ trusted_proxy_valid() {
     return 0
 }
 
-write_trusted_proxy_marker() {
-    # $1 = count, $2 = source label, $3 = proxies JSON array, $4 = dropped array
-    local dir=${STATE_DIR:-}
-    [ -n "$dir" ] || return 0
-    local marker=$dir/trusted-proxies.json
-    local tmp=$marker.tmp
-    if printf '{"count":%s,"source":"%s","proxies":%s,"dropped":%s,"at":%s}\n' \
-            "$1" "$2" "$3" "$4" "$(date +%s)" > "$tmp" 2>/dev/null \
-        && mv -f "$tmp" "$marker" 2>/dev/null; then
-        chmod 644 "$marker" 2>/dev/null || true
-    else
-        rm -f "$tmp" 2>/dev/null || true
-        state_warn "could not write $marker — the station is unaffected, but the admin Listeners table cannot explain a missing trusted proxy"
-    fi
-    return 0
-}
-
 render_trusted_proxies() {
     local xml=$1
     local source=$2
@@ -273,7 +189,8 @@ render_trusted_proxies() {
 # Sourcing with SUBWAVE_BROADCAST_LIB=1 defines the helpers above WITHOUT
 # booting a station, so scripts/state-bootstrap.test.ts can drive them.
 if [ "${SUBWAVE_BROADCAST_LIB:-}" = "1" ]; then
-    return 0 2>/dev/null || exit 0
+    if [ "${BASH_SOURCE[0]}" = "$0" ]; then exit 0; fi
+    return 0
 fi
 
 # Multi-station pointer: state/stations/active.json ({"activeId":"<slug>"}) picks
@@ -283,9 +200,9 @@ fi
 STATE_ROOT=/var/sub-wave
 STATE_DIR="$STATE_ROOT"
 ACTIVE_FILE="$STATE_ROOT/stations/active.json"
-if [ -f "$ACTIVE_FILE" ]; then
+if [ ! -L "$STATE_ROOT/stations" ] && [ ! -L "$ACTIVE_FILE" ] && [ -f "$ACTIVE_FILE" ]; then
     ACTIVE_ID=$(sed -n 's/.*"activeId"[[:space:]]*:[[:space:]]*"\([a-z0-9][a-z0-9-]\{0,40\}\)".*/\1/p' "$ACTIVE_FILE" | head -n1)
-    if [ -n "$ACTIVE_ID" ] && [ -d "$STATE_ROOT/stations/$ACTIVE_ID" ]; then
+    if [ -n "$ACTIVE_ID" ] && [ ! -L "$STATE_ROOT/stations/$ACTIVE_ID" ] && [ -d "$STATE_ROOT/stations/$ACTIVE_ID" ]; then
         STATE_DIR="$STATE_ROOT/stations/$ACTIVE_ID"
         echo "broadcast: active station '$ACTIVE_ID' → $STATE_DIR" >&2
     else
@@ -300,64 +217,9 @@ RENDERED=/etc/icecast2/icecast.xml
 
 bootstrap_state_dirs "$STATE_ROOT" "$STATE_DIR"
 
-# Only the log directory and the active log need to follow the mixer uid.
-mkdir -p /var/log/liquidsoap
-chown -h liquidsoap:liquidsoap /var/log/liquidsoap /var/log/liquidsoap/radio.log 2>/dev/null || true
-
-# Rotate radio.log on boot once it passes 50MB — liquidsoap has no size-based
-# rotation and appends forever; boot is the one safe moment (fd not yet held).
-# One .old generation caps disk at ~2x the threshold.
-RADIO_LOG=/var/log/liquidsoap/radio.log
-if [ -f "$RADIO_LOG" ] && [ "$(stat -c %s "$RADIO_LOG" 2>/dev/null || echo 0)" -gt 52428800 ]; then
-    mv -f "$RADIO_LOG" "$RADIO_LOG.old"
-    echo "broadcast: rotated oversized radio.log to radio.log.old" >&2
-fi
-
-# Password precedence: env override > persisted secrets file > freshly
-# generated. Capture env values FIRST so sourcing the secrets file can't clobber
-# them.
-
-ENV_SRC="${ICECAST_SOURCE_PASSWORD:-}"
-ENV_ADM="${ICECAST_ADMIN_PASSWORD:-}"
-ENV_REL="${ICECAST_RELAY_PASSWORD:-}"
-
-if [ -f "$SECRETS" ]; then
-    # This is the generated raw KEY=value file, never executable shell code.
-    while IFS='=' read -r key value; do
-        case "$key" in
-            ICECAST_SOURCE_PASSWORD) ICECAST_SOURCE_PASSWORD=$value ;;
-            ICECAST_ADMIN_PASSWORD) ICECAST_ADMIN_PASSWORD=$value ;;
-            ICECAST_RELAY_PASSWORD) ICECAST_RELAY_PASSWORD=$value ;;
-        esac
-    done < "$SECRETS"
-fi
-
-[ -n "$ENV_SRC" ] && ICECAST_SOURCE_PASSWORD="$ENV_SRC"
-[ -n "$ENV_ADM" ] && ICECAST_ADMIN_PASSWORD="$ENV_ADM"
-[ -n "$ENV_REL" ] && ICECAST_RELAY_PASSWORD="$ENV_REL"
-
-[ -z "${ICECAST_SOURCE_PASSWORD:-}" ] && ICECAST_SOURCE_PASSWORD="$(openssl rand -hex 16)"
-[ -z "${ICECAST_ADMIN_PASSWORD:-}"  ] && ICECAST_ADMIN_PASSWORD="$(openssl rand -hex 16)"
-[ -z "${ICECAST_RELAY_PASSWORD:-}"  ] && ICECAST_RELAY_PASSWORD="$(openssl rand -hex 16)"
-
-# Written back for operator visibility + the documented "delete + restart to
-# rotate" path.
-for password in "$ICECAST_SOURCE_PASSWORD" "$ICECAST_ADMIN_PASSWORD" "$ICECAST_RELAY_PASSWORD"; do
-    case "$password" in *$'\n'*|*$'\r'*) echo 'broadcast: Icecast passwords cannot contain CR/LF' >&2; exit 1 ;; esac
-done
-(
-    umask 077
-    printf 'ICECAST_SOURCE_PASSWORD=%s\nICECAST_ADMIN_PASSWORD=%s\nICECAST_RELAY_PASSWORD=%s\n' \
-        "$ICECAST_SOURCE_PASSWORD" "$ICECAST_ADMIN_PASSWORD" "$ICECAST_RELAY_PASSWORD" > "$SECRETS"
-)
-# 0600 — only root reads it (this entrypoint, and the controller container off
-# the shared mount in broadcast/listeners.ts).
-chmod 600 "$SECRETS"
-
-export ICECAST_SOURCE_PASSWORD ICECAST_ADMIN_PASSWORD ICECAST_RELAY_PASSWORD
-# Liquidsoap connects over loopback inside this container; radio.liq reads
-# ICECAST_HOST (default "icecast").
-export ICECAST_HOST=localhost
+prepare_mixer_log /var/log/liquidsoap
+rotate_mixer_log /var/log/liquidsoap
+init_secrets
 
 # Render icecast.xml without exposing passwords in process arguments.
 MAX_CLIENTS_LINE="$(resolve_max_clients)"
@@ -403,7 +265,7 @@ echo "broadcast: listener buffer ${BUFFER_SECONDS}s @ mp3 ${STREAM_BITRATE}kbps"
 LISTENER_AUTH_FLAG=$STATE_DIR/icecast_listener_auth.txt
 LISTENER_AUTH_URL="${LISTENER_AUTH_URL:-http://controller:7701/listener-auth}"
 LISTENER_AUTH=false
-if [ "$(cat "$LISTENER_AUTH_FLAG" 2>/dev/null | tr -d '[:space:]')" = "true" ]; then
+if [ "$(tr -d '[:space:]' 2>/dev/null < "$LISTENER_AUTH_FLAG")" = "true" ]; then
     LISTENER_AUTH=true
     echo "broadcast: listener auth ON — mounts require credentials via $LISTENER_AUTH_URL" >&2
 fi
@@ -467,8 +329,7 @@ fi
 render_trusted_proxies "$TRUSTED_XML" "$TRUSTED_SOURCE" $TRUSTED_LIST
 
 # Splice the generated blocks (empty file = nothing) at their markers.
-render_icecast_template "$TEMPLATE" "$MOUNTS_XML" "$TRUSTED_XML" > "$RENDERED"
-chown icecast2 "$RENDERED" 2>/dev/null || true
+write_icecast_config
 
 # Launch the pair, then wait for either to die.
 echo "broadcast: starting icecast2" >&2

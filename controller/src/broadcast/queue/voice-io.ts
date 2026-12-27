@@ -11,7 +11,7 @@
 // Part of the queue/ split - see ../queue.ts, which owns the Queue class.
 
 import { existsSync, readFileSync, openSync, readSync, closeSync, statSync } from 'node:fs';
-import { stat } from 'node:fs/promises';
+import { lstat, stat } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
 import { config } from '../../config.js';
 import { writeFileAtomic } from '../../util/atomic-file.js';
@@ -55,11 +55,17 @@ export async function writeHandoff(
       } else if (existsSync(path)) {
         await waitForConsumed(path, maxWaitMs);
       }
+      // Sticky state protects install-level files. Liquidsoap must still
+      // be able to unlink each command after consuming it. Its scratch
+      // directory supplies the uid/gid across the two container images.
+      const sticky = (await lstat(config.stateDir)).mode & 0o1000;
+      const owner = sticky ? await lstat(`${config.stateDir}/liquidsoap-tmp`) : undefined;
+      if (owner && !owner.isDirectory()) throw new Error('Invalid mixer scratch directory');
       if (!stillNeeded()) return false;
       // Write-to-temp + rename so liquidsoap's poll never observes a
       // half-written (or truncated-but-empty) file — a poll landing mid-write
       // could queue only part of the URI. rename(2) is atomic on the same volume.
-      await writeFileAtomic(path, contents);
+      await writeFileAtomic(path, contents, { owner });
       return true;
     });
   // Hold the slot until liquidsoap consumes THIS write too, so the next

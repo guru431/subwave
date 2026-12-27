@@ -18,6 +18,10 @@ The controller and Liquidsoap pass tracks, speech and playback markers through t
 Both containers must map the same host path to `/var/sub-wave`. The separate telnet control channel handles
 commands such as restart, skip and resolution probes.
 
+On the [sticky state directory](infrastructure.md), the controller assigns each disposable command
+to the mixer before publication. This lets Liquidsoap remove a command after consuming it while
+protecting the rest of the controller's files. Upgrade the controller before or with the broadcast image.
+
 **Controller → Liquidsoap** (Liquidsoap polls; the controller only writes):
 
 | File | Poll | Purpose |

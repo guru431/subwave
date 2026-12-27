@@ -2,8 +2,8 @@
 // (docker/broadcast-entrypoint.sh and docker/aio/supervisor.sh:
 // bootstrap_state_dirs).
 //
-// #1300 bug 10. The bootstrap creates the state subdirs and chmod 777s them,
-// because the controller and analyzer containers write here as OTHER uids and
+// #1300 bug 10. The bootstrap prepares state subdirs for their writers,
+// because the mixer and analyzer write here as OTHER uids and
 // operators shouldn't have to chown a bind-mount source before first boot. The
 // broadcast entrypoint runs under `set -eu`, so every one of those mkdir/chmod
 // calls was load-bearing: a state path on a mount that refuses the change —
@@ -24,10 +24,8 @@
 //   2. It WARNS, naming the path. The whole cost of this bug was a symptom
 //      three layers from its cause; a warning naming the dir is the fix for
 //      that, and it has to survive into `docker logs`.
-//   3. A dir that exists and is world-writable is SILENT even if chmod could
-//      not be applied. chmod 777 is the means; writability by the other uids
-//      is the end. Warning on an already-correct mount trains operators to
-//      ignore the line that matters.
+//   3. A boot upgrades old world-writable paths. Only the mixer's group
+//      can write alongside the controller in the sticky state directory.
 //   4. The happy path stays silent, because this runs on every boot.
 //
 // Both supervisors are driven here from ONE table: they carry the same block
@@ -41,7 +39,7 @@
 
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, rmSync, chmodSync, existsSync, statSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, rmSync, chmodSync, existsSync, statSync, writeFileSync, readFileSync, symlinkSync, linkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -69,10 +67,19 @@ function bootstrap(
   script: string, lib: string, stateRoot: string, stateDir: string,
   extraEnv: Record<string, string> = {},
 ): Run {
-  const cmd = `set -eu; ${lib}=1 source "$1"; bootstrap_state_dirs "$2" "$3" 2>&1`;
+  // The controller test image runs as root without sudo or mixer accounts.
+  // Map that account to a scratch uid there. Keep real chown and chmod.
+  const cmd = `set -eu
+    ${lib}=1 source "$1"
+    if [ "$EUID" -eq 0 ]; then
+      chown() { command chown "$1" "\${2//liquidsoap/2300}" "$3"; }
+      as_mixer() { "$@"; }
+    fi
+    bootstrap_state_dirs "$2" "$3" 2>&1`;
   try {
     const out = execFileSync('bash', ['-c', cmd, 'bash', script, stateRoot, stateDir], {
       encoding: 'utf8',
+      timeout: 10000,
       env: { ...process.env, PATH: process.env.PATH ?? '', ...extraEnv },
     });
     return { status: 0, out };
@@ -88,8 +95,14 @@ function bootstrap(
 // "relocate the stem cache to a bigger disk" did not work even once the
 // entrypoint stopped aborting.
 const SUBDIRS = [
-  'voice', 'voices', 'archive', 'jingles', 'logs', 'sessions', 'sfx', 'stems', 'transitions',
+  'voice', 'voices', 'archive', 'jingles', 'logs', 'sessions', 'sfx', 'stems', 'transitions', 'liquidsoap-tmp',
 ];
+const SIDECAR_DIRS = ['voice', 'jingles', 'stems', 'transitions'];
+
+function checkMode(path: string, expected: number) {
+  // NTFS does not expose Unix group permissions or the sticky bit.
+  if (process.platform !== 'win32') assert.equal(statSync(path).mode & 0o7777, expected, path);
+}
 
 const tmp = mkdtempSync(join(tmpdir(), 'subwave-state-bootstrap-'));
 let failures = 0;
@@ -114,17 +127,21 @@ function scratch(): { root: string; dir: string } {
 for (const s of SUPERVISORS) {
   console.log(`\n${s.name}`);
 
-  // 1. Happy path: every dir prepared, world-writable, and not one line of
-  //    output. This is what every boot on every install does.
+  // 1. Happy path: every dir prepared, and not one line of output.
   check('happy path creates every state subdir, silently', () => {
     const { root, dir } = scratch();
     const r = bootstrap(s.path, s.lib, root, dir);
     assert.equal(r.status, 0, `exited ${r.status}: ${r.out}`);
     assert.equal(r.out.trim(), '', `expected silence, got: ${r.out}`);
+    checkMode(dir, 0o1775);
+    if (process.getuid?.() === 0) {
+      assert.equal(statSync(dir).gid, 2300);
+      assert.equal(statSync(join(dir, 'liquidsoap-tmp')).uid, 2300);
+    }
     for (const d of SUBDIRS) {
       assert.ok(existsSync(join(dir, d)), `${d} not created`);
-      const mode = statSync(join(dir, d)).mode & 0o777;
-      assert.equal(mode & 0o002, 0o002, `${d} is not world-writable (mode ${mode.toString(8)})`);
+      if (d === 'archive') checkMode(join(dir, d), 0o1775);
+      else if (!SIDECAR_DIRS.includes(d)) checkMode(join(dir, d), d === 'logs' ? 0o775 : 0o755);
     }
     // reload_mode="watch" needs these to exist before liquidsoap starts.
     assert.ok(existsSync(join(dir, 'auto.m3u')), 'auto.m3u not created');
@@ -159,27 +176,52 @@ for (const s of SUPERVISORS) {
     assert.ok(existsSync(join(dir, 'auto.m3u')), 'auto.m3u skipped after the bad path');
   });
 
-  // 3. A read-only mount that is ALREADY world-writable is a working config —
-  //    chmod refusing to re-apply 777 changes nothing and must not warn.
-  check('an unchangeable but already-writable dir stays silent', () => {
+  // 3. Old permissions must not survive a restart.
+  check('upgrade protects existing playlists without truncating them', () => {
     const { root, dir } = scratch();
     for (const d of SUBDIRS) mkdirSync(join(dir, d), { recursive: true, mode: 0o777 });
     for (const d of SUBDIRS) chmodSync(join(dir, d), 0o777);
+    const playlist = join(dir, 'auto.m3u');
+    writeFileSync(playlist, 'track.mp3');
+    chmodSync(playlist, 0o666);
     const r = bootstrap(s.path, s.lib, root, dir);
     assert.equal(r.status, 0, `exited ${r.status}: ${r.out}`);
     assert.equal(r.out.trim(), '', `expected silence on a working mount, got: ${r.out}`);
+    checkMode(dir, 0o1775);
+    checkMode(playlist, 0o644);
+    assert.equal(readFileSync(playlist, 'utf8'), 'track.mp3');
+  });
+
+  check('bootstrap skips linked files and subdirectories', () => {
+    const { root, dir } = scratch();
+    const target = join(root, 'outside');
+    mkdirSync(target);
+    const file = join(target, 'private');
+    writeFileSync(file, 'original', { mode: 0o600 });
+    // Windows runners can create hard links and junctions without elevation.
+    if (process.platform === 'win32') linkSync(file, join(dir, 'auto.m3u'));
+    else symlinkSync(file, join(dir, 'auto.m3u'), 'file');
+    symlinkSync(target, join(dir, 'archive'), process.platform === 'win32' ? 'junction' : 'dir');
+    const r = bootstrap(s.path, s.lib, root, dir);
+    assert.equal(r.status, 0, r.out);
+    assert.match(r.out, /WARNING.*auto\.m3u/);
+    assert.match(r.out, /WARNING.*archive/);
+    checkMode(file, 0o600);
+    assert.equal(readFileSync(file, 'utf8'), 'original');
+    assert.ok(!existsSync(join(target, '.ndignore')));
+    assert.ok(existsSync(join(dir, 'jingles.m3u')));
   });
 
   // 4. The analyzer writes stems as uid 10001. If the bootstrap ever stops
   //    covering that dir, relocating the stem cache to a bind mount silently
   //    goes back to being unwritable — the second half of bug 10.
-  check('stems and transitions are world-writable for the analyzer uid', () => {
+  check('heavy TTS and the analyzer can write their output directories', () => {
     const { root, dir } = scratch();
     const r = bootstrap(s.path, s.lib, root, dir);
     assert.equal(r.status, 0, `exited ${r.status}: ${r.out}`);
-    for (const d of ['stems', 'transitions']) {
-      const mode = statSync(join(dir, d)).mode & 0o777;
-      assert.equal(mode & 0o002, 0o002, `${d} not writable by other uids (mode ${mode.toString(8)})`);
+    for (const d of SIDECAR_DIRS) {
+      checkMode(join(dir, d), 0o775);
+      if (process.getuid?.() === 0) assert.equal(statSync(join(dir, d)).gid, 10001);
     }
   });
 
@@ -189,15 +231,14 @@ for (const s of SUPERVISORS) {
   //    root-owned 755 Docker gives a freshly created source — the analyzer
   //    (uid 10001) then cannot write one stem, and the whole reason the
   //    operator moved the cache to a bigger disk is silently undone.
-  check('a relocated stem cache root is created and world-writable', () => {
+  check('a relocated stem cache root is created for the analyzer group', () => {
     const { root, dir } = scratch();
     const stems = join(root, 'relocated-stems');
     const r = bootstrap(s.path, s.lib, root, dir, { SUBWAVE_STEMS_DIR: stems });
     assert.equal(r.status, 0, `exited ${r.status}: ${r.out}`);
     assert.equal(r.out.trim(), '', `expected silence, got: ${r.out}`);
     assert.ok(existsSync(stems), 'relocated stems root not created');
-    const mode = statSync(stems).mode & 0o777;
-    assert.equal(mode & 0o002, 0o002, `relocated stems root mode ${mode.toString(8)}`);
+    checkMode(stems, 0o775);
     // Still does the in-state dirs — relocation replaces nothing.
     for (const d of SUBDIRS) assert.ok(existsSync(join(dir, d)), `${d} skipped`);
   });

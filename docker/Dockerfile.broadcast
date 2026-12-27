@@ -31,6 +31,7 @@ COPY liquidsoap/radio.liq /etc/liquidsoap/radio.liq
 COPY sounds /sounds
 
 COPY docker/broadcast-entrypoint.sh /usr/local/bin/broadcast-entrypoint
+COPY docker/broadcast-state.sh /usr/local/lib/subwave/broadcast-state.sh
 RUN chmod +x /usr/local/bin/broadcast-entrypoint
 
 HEALTHCHECK --interval=10s --timeout=3s --start-period=15s --retries=6 \

@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, normalize } from 'node:path';
 import { setImmediate } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
@@ -57,11 +57,11 @@ async function scenario(mode: string, store: string) {
   let writes = 0;
   let intercepted = false;
   fs.writeFile = async (...args: Parameters<typeof fs.writeFile>) => {
-    if (String(args[0]).startsWith(`${target}.`)) writes++;
+    if (normalize(String(args[0])).startsWith(`${target}.`)) writes++;
     return originalWrite(...args);
   };
   fs.rename = async (...args: Parameters<typeof fs.rename>) => {
-    if (String(args[1]) !== target) return originalRename(...args);
+    if (normalize(String(args[1])) !== target) return originalRename(...args);
     if (!intercepted) {
       intercepted = true;
       held.resolve();

@@ -109,6 +109,35 @@ test('a paused mixer leaves the first handoff intact and the diagnostic advances
   assert.deepEqual(mixer.events, ['accept track.wav', 'accept transition.wav']);
 });
 
+test('a sticky state directory gives the mixer ownership before publishing commands', { timeout: 5000 }, async t => {
+  const calls: string[] = [];
+  const rename = fs.rename;
+  const owner = { uid: 2300, gid: 2400 };
+  t.mock.method(fs, 'lstat', async (path: string) => {
+    if (path === config.stateDir) return { mode: 0o1775 };
+    assert.equal(path, `${config.stateDir}/liquidsoap-tmp`);
+    return { ...owner, isDirectory: () => true };
+  });
+  t.mock.method(fs, 'lchown', async (path: string, uid: number, gid: number) => {
+    assert.deepEqual({ uid, gid }, owner);
+    assert.equal(readFileSync(path, 'utf8'), 'handoff');
+    calls.push(path);
+  });
+  t.mock.method(fs, 'rename', async (path: string, dest: string) => {
+    assert.deepEqual(calls, [path]);
+    assert.equal(dest, files.sayFile);
+    await rename(path, dest);
+  });
+  syncBuiltinESMExports();
+  t.after(() => {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+    rmSync(files.sayFile, { force: true });
+  });
+  await writeHandoff(files.sayFile, 'handoff', { maxWaitMs: 0 });
+  assert.equal(readFileSync(files.sayFile, 'utf8'), 'handoff');
+});
+
 test('a slow older queue snapshot cannot replace a completed removal', { timeout: 5000 }, async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const rename = fs.rename;
